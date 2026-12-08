@@ -1,0 +1,80 @@
+# =====================================================================
+#  DATA PROTECTION: the original Olist dataset must never be committed.
+# =====================================================================
+# Local data folders (keep only the placeholder files)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/exports/*
+!data/exports/.gitkeep
+
+# Original Olist file names anywhere in the repo...
+olist_*_dataset.csv
+product_category_name_translation.csv
+# ...except the SYNTHETIC sample, which is generated and safe to commit.
+!data/sample/olist_*_dataset.csv
+!data/sample/product_category_name_translation.csv
+
+# Downloaded archives (e.g. Kaggle's archive.zip)
+*.zip
+*.7z
+*.tar.gz
+
+# Power BI: .pbix files in Import mode embed the full dataset.
+# Commit the data-free template (.pbit) instead.
+*.pbix
+!powerbi/**/*.pbit
+
+# =====================================================================
+#  SECRETS
+# =====================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+my.cnf
+.my.cnf
+*.mylogin.cnf
+
+# =====================================================================
+#  Python
+# =====================================================================
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.python-version
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs
+logs/*
+!logs/.gitkeep
+*.log
+
+# =====================================================================
+#  OS / editors
+# =====================================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/

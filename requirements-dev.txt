@@ -1,0 +1,6 @@
+# Development and test tooling (mirror of the [dev] extra in pyproject.toml).
+-r requirements.txt
+pytest>=8.0
+pytest-cov>=5.0
+ruff>=0.6
+mypy>=1.10

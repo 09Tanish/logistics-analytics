@@ -1,0 +1,8 @@
+# Runtime dependencies (mirror of [project.dependencies] in pyproject.toml).
+# Preferred install:  pip install -e ".[dev]"
+pandas>=2.2,<4
+numpy>=1.26,<3
+SQLAlchemy>=2.0,<3
+PyMySQL>=1.1,<2
+cryptography>=42
+python-dotenv>=1.0,<2

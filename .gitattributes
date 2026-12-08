@@ -1,0 +1,26 @@
+# Normalise line endings in the repository; check out with native endings.
+* text=auto
+
+# Source files always use LF so linting and hashing behave the same on
+# Windows and Linux.
+*.py    text eol=lf
+*.sql   text eol=lf
+*.toml  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.json  text eol=lf
+*.sh    text eol=lf
+
+# PowerShell scripts use CRLF on Windows.
+*.ps1   text eol=crlf
+
+# CSV files are stored byte-for-byte. The synthetic sample deliberately
+# reproduces the original Olist byte quirks (BOM, CRLF in some files), and
+# its checksums are verified by the test suite.
+*.csv   -text
+
+# Binary artefacts
+*.pbit  binary
+*.png   binary
+*.xlsx  binary

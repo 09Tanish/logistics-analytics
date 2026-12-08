@@ -1,0 +1,112 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "olist-analytics"
+version = "0.1.0"
+description = "Olist Logistics & Business Intelligence Analytics: Python ETL, MySQL warehouse, SQL analytics and Power BI."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "09Tanish" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+]
+# Runtime dependencies. Keep in sync with requirements.txt.
+dependencies = [
+    "pandas>=2.2,<4",
+    "numpy>=1.26,<3",
+    "SQLAlchemy>=2.0,<3",
+    "PyMySQL>=1.1,<2",
+    "cryptography>=42",  # required by PyMySQL for MySQL 8 caching_sha2_password auth
+    "python-dotenv>=1.0,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+analysis = [
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+    "jupyterlab>=4.0",
+]
+
+[project.scripts]
+olist-generate-sample = "olist_analytics.synthetic:main"
+olist-check-config = "olist_analytics.config:main"
+olist-check-sources = "olist_analytics.source_files:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+olist_analytics = ["py.typed"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs a reachable MySQL server configured via .env (skipped otherwise)",
+    "real_data: needs the original Olist CSVs in OLIST_RAW_DATA_DIR (skipped otherwise)",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle (PEP 8)
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade
+    "B",        # bugbear
+    "SIM",      # simplify
+    "S",        # bandit security checks
+    "PTH",      # prefer pathlib (Windows-safe paths)
+    "ANN",      # type annotations
+    "RUF",
+]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use fake credentials (S105/S106) to prove secrets are masked.
+"tests/**" = ["S101", "S105", "S106", "ANN", "S311"]
+# The synthetic generator uses a seeded PRNG for determinism, not security.
+"src/olist_analytics/synthetic.py" = ["S311"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# pandas 3 ships without type information and pandas-stubs lags behind it.
+module = ["pandas", "pandas.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
