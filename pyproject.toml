@@ -46,6 +46,10 @@ analysis = [
 olist-generate-sample = "olist_analytics.synthetic:main"
 olist-check-config = "olist_analytics.config:main"
 olist-check-sources = "olist_analytics.source_files:main"
+olist-pipeline = "olist_analytics.pipeline:main"
+olist-profile = "olist_analytics.profiling:main"
+olist-admin = "olist_analytics.admin:main"
+olist-check-repo = "olist_analytics.repo_guard:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -86,10 +90,14 @@ select = [
 ignore = ["ANN401"]
 
 [tool.ruff.lint.per-file-ignores]
-# Tests use fake credentials (S105/S106) to prove secrets are masked.
-"tests/**" = ["S101", "S105", "S106", "ANN", "S311"]
+# Tests use fake credentials (S105/S106) to prove secrets are masked, and the
+# MySQL tests build SQL from quote_identifier()-quoted test schema names (S608).
+"tests/**" = ["S101", "S105", "S106", "ANN", "S311", "S608"]
 # The synthetic generator uses a seeded PRNG for determinism, not security.
 "src/olist_analytics/synthetic.py" = ["S311"]
+# The DQ suite builds SQL from code-defined table/column names only; every identifier
+# goes through quote_identifier() and every literal through _sql_list(). No user input.
+"src/olist_analytics/quality.py" = ["S608"]
 
 [tool.ruff.format]
 line-ending = "lf"

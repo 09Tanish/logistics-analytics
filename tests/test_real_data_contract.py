@@ -23,3 +23,18 @@ def test_original_files_match_contract() -> None:
         pytest.skip(f"Original Olist CSVs not found in {raw_dir}")
     failures = [r.describe() for r in check_source_dir(raw_dir) if not r.ok]
     assert not failures, "\n".join(failures)
+
+
+def test_original_files_read_without_rejects() -> None:
+    """Every record of the original files passes the reader's validation."""
+    from olist_analytics.csv_reader import read_source_file
+    from olist_analytics.synthetic import MANIFEST_NAME
+
+    raw_dir = load_settings().raw_data_dir
+    if not all((raw_dir / t.file_name).is_file() for t in ALL_TABLES):
+        pytest.skip(f"Original Olist CSVs not found in {raw_dir}")
+    assert not (raw_dir / MANIFEST_NAME).exists(), "OLIST_RAW_DATA_DIR holds synthetic data"
+    for table in ALL_TABLES:
+        result = read_source_file(raw_dir / table.file_name, table)
+        assert result.rejects == [], (table.name, result.rejects[:3])
+        assert len(result.records) > 0, table.name

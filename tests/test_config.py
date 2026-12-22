@@ -25,8 +25,10 @@ def test_defaults_without_env_file(tmp_path: Path) -> None:
     assert settings.db.host == "127.0.0.1"
     assert settings.db.port == 3306
     assert settings.db.raw_schema == "olist_raw"
-    assert settings.db.dw_schema == "olist_dw"
+    assert settings.db.staging_schema == "olist_staging"
+    assert settings.db.warehouse_schema == "olist_warehouse"
     assert settings.raw_data_dir == (tmp_path / "data" / "raw").resolve()
+    assert settings.reports_dir == (tmp_path / "reports").resolve()
 
 
 def test_env_file_is_read_and_environment_overrides_it(tmp_path: Path) -> None:
@@ -94,7 +96,9 @@ def test_url_refuses_missing_or_placeholder_password(password: str) -> None:
         ("OLIST_DB_PORT", "abc", "not an integer"),
         ("OLIST_DB_PORT", "70000", "outside"),
         ("OLIST_DB_RAW_SCHEMA", "olist-raw; DROP DATABASE x", "not a valid schema name"),
-        ("OLIST_DB_DW_SCHEMA", "olist_raw", "must differ"),
+        ("OLIST_DB_STAGING_SCHEMA", "olist_raw", "must all differ"),
+        ("OLIST_DB_WAREHOUSE_SCHEMA", "olist_staging", "must all differ"),
+        ("OLIST_DB_WAREHOUSE_SCHEMA", "bad`name", "not a valid schema name"),
         ("OLIST_ENV", "production", "OLIST_ENV"),
         ("OLIST_LOG_LEVEL", "verbose", "OLIST_LOG_LEVEL"),
         ("OLIST_DB_HOST", "", "OLIST_DB_HOST"),
@@ -126,9 +130,59 @@ def test_env_example_lists_every_setting(project_root: Path) -> None:
         "OLIST_DB_USER",
         "OLIST_DB_PASSWORD",
         "OLIST_DB_RAW_SCHEMA",
-        "OLIST_DB_DW_SCHEMA",
+        "OLIST_DB_STAGING_SCHEMA",
+        "OLIST_DB_WAREHOUSE_SCHEMA",
+        "OLIST_REPORTS_DIR",
         "OLIST_DB_SSL_CA",
     ):
         assert f"{key}=" in template, key
+    assert "OLIST_DB_DW_SCHEMA" not in template  # replaced by the three-layer settings
     # The template must only ever contain the placeholder password.
     assert "OLIST_DB_PASSWORD=change_me" in template
+
+
+def test_schema_for_maps_each_layer(tmp_path: Path) -> None:
+    db = load_settings(env_file=tmp_path / "missing.env", environ={}, project_root=tmp_path).db
+    assert {layer: db.schema_for(layer) for layer in ("raw", "staging", "warehouse")} == {
+        "raw": "olist_raw",
+        "staging": "olist_staging",
+        "warehouse": "olist_warehouse",
+    }
+
+
+def test_with_schema_prefix_renames_every_layer_and_keeps_the_rest(tmp_path: Path) -> None:
+    settings = load_settings(
+        env_file=tmp_path / "missing.env",
+        environ={"OLIST_DB_PASSWORD": SECRET, "OLIST_DB_PORT": "3307"},
+        project_root=tmp_path,
+    )
+    test_db = settings.db.with_schema_prefix("olist_test")
+    assert (test_db.raw_schema, test_db.staging_schema, test_db.warehouse_schema) == (
+        "olist_test_raw",
+        "olist_test_staging",
+        "olist_test_warehouse",
+    )
+    assert test_db.port == 3307
+    assert test_db.password == SECRET
+    assert settings.db.raw_schema == "olist_raw"  # the original is unchanged
+
+
+@pytest.mark.parametrize("prefix", ["", "bad prefix", "x`; DROP", "a" * 60])
+def test_with_schema_prefix_rejects_unsafe_prefixes(tmp_path: Path, prefix: str) -> None:
+    db = load_settings(env_file=tmp_path / "missing.env", environ={}, project_root=tmp_path).db
+    with pytest.raises(ConfigError):
+        db.with_schema_prefix(prefix)
+
+
+def test_safe_summary_lists_all_three_schemas(tmp_path: Path) -> None:
+    settings = load_settings(env_file=tmp_path / "missing.env", environ={}, project_root=tmp_path)
+    summary = settings.safe_summary()
+    assert {
+        summary["db.raw_schema"],
+        summary["db.staging_schema"],
+        summary["db.warehouse_schema"],
+    } == {
+        "olist_raw",
+        "olist_staging",
+        "olist_warehouse",
+    }

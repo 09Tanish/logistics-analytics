@@ -1,27 +1,128 @@
-"""SQLAlchemy engine factory for the project's MySQL schemas."""
+"""MySQL access helpers: engine factory, SQL script runner and bulk insert."""
 
 from __future__ import annotations
 
-from typing import Literal
+import re
+from collections.abc import Iterable, Iterator, Sequence
+from pathlib import Path
+from typing import Any
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine, text
 
-from olist_analytics.config import Settings
+from olist_analytics.config import DatabaseSettings, Layer, Settings, validate_identifier
 
-SchemaLayer = Literal["raw", "dw"]
+# Rows per executemany() call. PyMySQL rewrites each batch into one
+# multi-row INSERT, which keeps memory bounded and round trips low.
+INSERT_BATCH_SIZE = 5_000
+
+_PLACEHOLDER_RE = re.compile(r"\{\{(raw|staging|warehouse)\}\}")
 
 
-def make_engine(settings: Settings, layer: SchemaLayer | None = None, echo: bool = False) -> Engine:
-    """Create an engine for the raw or warehouse schema (or none if ``layer`` is None).
+def make_engine(settings: Settings, layer: Layer | None = None, echo: bool = False) -> Engine:
+    """Create an engine; optionally with a layer's schema as the default database.
 
-    ``pool_pre_ping`` keeps long Power BI / notebook sessions resilient to
-    MySQL's idle-connection timeout. The password never appears in the engine's
-    string form: SQLAlchemy masks it.
+    ``pool_pre_ping`` keeps long sessions resilient to MySQL's idle timeout.
+    SQLAlchemy masks the password in the engine's string form.
     """
-    schema = {"raw": settings.db.raw_schema, "dw": settings.db.dw_schema}.get(layer or "")
+    schema = settings.db.schema_for(layer) if layer else None
     return create_engine(
         settings.db.url(schema),
         pool_pre_ping=True,
         pool_recycle=3600,
         echo=echo,
     )
+
+
+def quote_identifier(name: str) -> str:
+    """Back-quote a validated MySQL identifier."""
+    return f"`{validate_identifier(name, 'identifier')}`"
+
+
+def render_sql(sql: str, db: DatabaseSettings) -> str:
+    """Replace ``{{raw}}``, ``{{staging}}`` and ``{{warehouse}}`` with schema names.
+
+    Schema names are validated identifiers, so the substitution cannot inject
+    SQL. Any other ``{{...}}`` token is left untouched and will fail loudly in
+    MySQL.
+    """
+    names = {
+        "raw": db.raw_schema,
+        "staging": db.staging_schema,
+        "warehouse": db.warehouse_schema,
+    }
+    return _PLACEHOLDER_RE.sub(lambda m: quote_identifier(names[m.group(1)]), sql)
+
+
+def split_sql_statements(sql: str) -> list[str]:
+    """Split a script into statements on ``;`` at the end of a line.
+
+    Project scripts never contain semicolons inside string literals or stored
+    procedures, which keeps this deliberately simple. ``--`` comment lines are
+    dropped.
+    """
+    statements: list[str] = []
+    current: list[str] = []
+    for line in sql.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("--"):
+            continue
+        current.append(line)
+        if stripped.endswith(";"):
+            statement = "\n".join(current).strip().rstrip(";").strip()
+            if statement:
+                statements.append(statement)
+            current = []
+    tail = "\n".join(current).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
+
+def run_sql_file(conn: Connection, path: Path, db: DatabaseSettings) -> int:
+    """Execute every statement in ``path``; return the number executed."""
+    statements = split_sql_statements(render_sql(path.read_text(encoding="utf-8"), db))
+    for statement in statements:
+        # Statements contain no bind parameters; escape ':' so SQLAlchemy's
+        # text() does not treat literals such as '00:00:00' as parameters.
+        conn.execute(text(statement.replace(":", r"\:")))
+    return len(statements)
+
+
+def _batches(rows: Iterable[Sequence[Any]], size: int) -> Iterator[list[Sequence[Any]]]:
+    batch: list[Sequence[Any]] = []
+    for row in rows:
+        batch.append(row)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def bulk_insert(
+    conn: Connection,
+    table: str,
+    columns: Sequence[str],
+    rows: Iterable[Sequence[Any]],
+    batch_size: int = INSERT_BATCH_SIZE,
+) -> int:
+    """Insert ``rows`` into ``table`` (``schema.table`` allowed); return rows inserted.
+
+    Uses the DB-API cursor directly for speed. Values are always sent as bound
+    parameters, never interpolated into SQL.
+    """
+    target = ".".join(quote_identifier(part) for part in table.split("."))
+    column_sql = ", ".join(quote_identifier(c) for c in columns)
+    placeholders = ", ".join(["%s"] * len(columns))
+    statement = f"INSERT INTO {target} ({column_sql}) VALUES ({placeholders})"  # noqa: S608
+    dbapi_conn = conn.connection.dbapi_connection
+    assert dbapi_conn is not None  # noqa: S101 - narrowing for mypy
+    cursor = dbapi_conn.cursor()
+    total = 0
+    try:
+        for batch in _batches(rows, batch_size):
+            cursor.executemany(statement, batch)
+            total += len(batch)
+    finally:
+        cursor.close()
+    return total

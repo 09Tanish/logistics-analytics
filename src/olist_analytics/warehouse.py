@@ -1,0 +1,65 @@
+"""Build the warehouse star schema from the staging layer.
+
+The warehouse is fully derived from staging, so it is rebuilt on every run:
+``sql/warehouse/01_warehouse_tables.sql`` (drop and create), then
+``02_load_dimensions.sql`` and ``03_load_facts.sql``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy import Engine, text
+
+from olist_analytics.config import DatabaseSettings
+from olist_analytics.db import quote_identifier, run_sql_file
+from olist_analytics.ingestion import sql_dir
+from olist_analytics.logging_utils import get_logger
+
+log = get_logger(__name__)
+
+WAREHOUSE_SCRIPTS: tuple[str, ...] = (
+    "01_warehouse_tables.sql",
+    "02_load_dimensions.sql",
+    "03_load_facts.sql",
+)
+WAREHOUSE_TABLES: tuple[str, ...] = (
+    "dim_date",
+    "dim_customer",
+    "dim_seller",
+    "dim_product",
+    "fact_orders",
+    "fact_order_items",
+    "fact_payments",
+    "fact_reviews",
+)
+
+
+class WarehouseError(RuntimeError):
+    """Raised when the warehouse cannot be built."""
+
+
+@dataclass(frozen=True, slots=True)
+class WarehouseResult:
+    row_counts: dict[str, int]
+
+
+def run_warehouse(engine: Engine, db: DatabaseSettings, project_root: Path) -> WarehouseResult:
+    """Rebuild every warehouse table and return their row counts."""
+    folder = sql_dir(project_root) / "warehouse"
+    try:
+        for script in WAREHOUSE_SCRIPTS:
+            with engine.begin() as conn:
+                count = run_sql_file(conn, folder / script, db)
+            log.info("Warehouse script %s: %d statements", script, count)
+    except Exception as exc:
+        raise WarehouseError(f"Warehouse build failed in {script}: {exc}") from exc
+
+    counts: dict[str, int] = {}
+    with engine.connect() as conn:
+        for table in WAREHOUSE_TABLES:
+            target = f"{quote_identifier(db.warehouse_schema)}.{quote_identifier(table)}"
+            counts[table] = int(conn.execute(text(f"SELECT COUNT(*) FROM {target}")).scalar_one())  # noqa: S608
+            log.info("%-18s %8d rows", table, counts[table])
+    return WarehouseResult(counts)

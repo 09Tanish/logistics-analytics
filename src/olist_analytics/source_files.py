@@ -61,8 +61,14 @@ class FileCheck:
 
 
 def read_header(path: Path) -> tuple[str, ...]:
-    """Read the CSV header row, tolerating a UTF-8 BOM and any line ending."""
-    with path.open("r", encoding=SOURCE_ENCODING, newline="") as handle:
+    """Read the CSV header row, tolerating a UTF-8 BOM and any line ending.
+
+    Decoding uses ``surrogateescape`` because the text layer decodes a whole
+    buffer, not just the first line: a bad byte in a *data* record must not
+    abort the header check (the record is rejected later, on its own). Bad
+    bytes inside the header itself still fail the contract comparison.
+    """
+    with path.open("r", encoding=SOURCE_ENCODING, errors="surrogateescape", newline="") as handle:
         try:
             row = next(csv.reader(handle))
         except StopIteration:

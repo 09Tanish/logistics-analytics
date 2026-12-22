@@ -1,0 +1,34 @@
+#!/bin/sh
+# ---------------------------------------------------------------------
+# Pre-commit guard: blocks original Olist data, real-data reports,
+# credentials and local artefacts from being committed, by name AND by
+# content (it does not rely on .gitignore).
+#
+# Enable once per clone (from the project root):
+#     git config core.hooksPath .githooks
+#
+# Uses OLIST_PYTHON if set, otherwise the project virtual environment.
+# If the guard cannot run, the commit is refused (fail closed).
+# ---------------------------------------------------------------------
+root="$(git rev-parse --show-toplevel)" || exit 2
+py="${OLIST_PYTHON:-}"
+if [ -z "$py" ]; then
+    for candidate in "$root/.venv/bin/python" "$root/.venv/Scripts/python.exe"; do
+        if [ -x "$candidate" ]; then
+            py="$candidate"
+            break
+        fi
+    done
+fi
+if [ -z "$py" ]; then
+    echo "pre-commit: no project virtual environment found (.venv). Create it, or set" >&2
+    echo "OLIST_PYTHON to a Python with the project installed. Commit refused." >&2
+    exit 2
+fi
+cd "$root" || exit 2
+"$py" -m olist_analytics.repo_guard --staged
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "pre-commit: commit refused by olist-check-repo (exit $status)." >&2
+fi
+exit "$status"

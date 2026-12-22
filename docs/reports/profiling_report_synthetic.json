@@ -1,0 +1,1856 @@
+{
+  "dataset": "SYNTHETIC sample data (not real Olist data)",
+  "is_synthetic": true,
+  "tables": {
+    "category_translation": {
+      "file": "product_category_name_translation.csv",
+      "file_format": {
+        "size_bytes": 404,
+        "sha256": "f2daf96e585fc1331aad418225009641664d3a37b6754c4f5a6a6d766449e626",
+        "utf8_bom": true,
+        "line_terminator": "CRLF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 12,
+      "columns": 2,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "product_category_name"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "product_category_name",
+        "product_category_name_english"
+      ],
+      "column_profiles": {
+        "product_category_name": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 12,
+          "min_length": 9,
+          "max_length": 22,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "automotivo",
+              1
+            ],
+            [
+              "beleza_saude",
+              1
+            ],
+            [
+              "brinquedos",
+              1
+            ],
+            [
+              "cama_mesa_banho",
+              1
+            ],
+            [
+              "esporte_lazer",
+              1
+            ],
+            [
+              "ferramentas_jardim",
+              1
+            ],
+            [
+              "informatica_acessorios",
+              1
+            ],
+            [
+              "moveis_decoracao",
+              1
+            ],
+            [
+              "perfumaria",
+              1
+            ],
+            [
+              "relogios_presentes",
+              1
+            ]
+          ]
+        },
+        "product_category_name_english": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 12,
+          "min_length": 4,
+          "max_length": 21,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "auto",
+              1
+            ],
+            [
+              "bed_bath_table",
+              1
+            ],
+            [
+              "computers_accessories",
+              1
+            ],
+            [
+              "furniture_decor",
+              1
+            ],
+            [
+              "garden_tools",
+              1
+            ],
+            [
+              "health_beauty",
+              1
+            ],
+            [
+              "housewares",
+              1
+            ],
+            [
+              "perfumery",
+              1
+            ],
+            [
+              "sports_leisure",
+              1
+            ],
+            [
+              "telephony",
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "geolocation": {
+      "file": "olist_geolocation_dataset.csv",
+      "file_format": {
+        "size_bytes": 5142,
+        "sha256": "2eccca1d3c0b56f708530bdb5dcbd70192d45db479f3ed91073dcda3121f3b1f",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 86,
+      "columns": 5,
+      "exact_duplicate_rows": 9,
+      "single_column_key_candidates": [],
+      "column_profiles": {
+        "geolocation_zip_code_prefix": {
+          "contract_type": "zip_prefix",
+          "inferred_type": "zip5",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 36,
+          "min_length": 5,
+          "max_length": 5,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "geolocation_lat": {
+          "contract_type": "float",
+          "inferred_type": "decimal",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 77,
+          "min_length": 17,
+          "max_length": 18,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": -30.1423,
+            "p25": -24.9909,
+            "median": -22.7946,
+            "p75": -15.6658,
+            "max": -3.6647,
+            "mean": -19.9632,
+            "std": 7.0834,
+            "zeros": 0,
+            "negatives": 86
+          }
+        },
+        "geolocation_lng": {
+          "contract_type": "float",
+          "inferred_type": "decimal",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 77,
+          "min_length": 18,
+          "max_length": 18,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": -51.3464,
+            "p25": -48.6782,
+            "median": -46.8335,
+            "p75": -43.0313,
+            "max": -34.8636,
+            "mean": -45.1734,
+            "std": 4.7634,
+            "zeros": 0,
+            "negatives": 86
+          }
+        },
+        "geolocation_city": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 12,
+          "min_length": 6,
+          "max_length": 14,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "salvador",
+              13
+            ],
+            [
+              "porto alegre",
+              10
+            ],
+            [
+              "sao paulo",
+              9
+            ],
+            [
+              "brasilia",
+              8
+            ],
+            [
+              "campinas",
+              8
+            ],
+            [
+              "belo horizonte",
+              7
+            ],
+            [
+              "florianopolis",
+              7
+            ],
+            [
+              "rio de janeiro",
+              6
+            ],
+            [
+              "curitiba",
+              5
+            ],
+            [
+              "goiania",
+              5
+            ]
+          ]
+        },
+        "geolocation_state": {
+          "contract_type": "state",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 11,
+          "min_length": 2,
+          "max_length": 2,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 86,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "SP",
+              17
+            ],
+            [
+              "BA",
+              13
+            ],
+            [
+              "RS",
+              10
+            ],
+            [
+              "DF",
+              8
+            ],
+            [
+              "MG",
+              7
+            ],
+            [
+              "SC",
+              7
+            ],
+            [
+              "RJ",
+              6
+            ],
+            [
+              "GO",
+              5
+            ],
+            [
+              "PR",
+              5
+            ],
+            [
+              "CE",
+              4
+            ]
+          ]
+        }
+      }
+    },
+    "customers": {
+      "file": "olist_customers_dataset.csv",
+      "file_format": {
+        "size_bytes": 35472,
+        "sha256": "aca16563e9af1c751eccfaafb97490172653433f596331f17f91c0145f2ed11b",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 400,
+      "columns": 5,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "customer_id"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "customer_id"
+      ],
+      "column_profiles": {
+        "customer_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 400,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "customer_unique_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 340,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "customer_zip_code_prefix": {
+          "contract_type": "zip_prefix",
+          "inferred_type": "zip5",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 47,
+          "min_length": 5,
+          "max_length": 5,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "customer_city": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 12,
+          "min_length": 6,
+          "max_length": 14,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "brasilia",
+              42
+            ],
+            [
+              "fortaleza",
+              41
+            ],
+            [
+              "goiania",
+              41
+            ],
+            [
+              "curitiba",
+              39
+            ],
+            [
+              "rio de janeiro",
+              38
+            ],
+            [
+              "campinas",
+              37
+            ],
+            [
+              "salvador",
+              35
+            ],
+            [
+              "recife",
+              33
+            ],
+            [
+              "porto alegre",
+              31
+            ],
+            [
+              "belo horizonte",
+              24
+            ]
+          ]
+        },
+        "customer_state": {
+          "contract_type": "state",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 11,
+          "min_length": 2,
+          "max_length": 2,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 400,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "SP",
+              58
+            ],
+            [
+              "DF",
+              42
+            ],
+            [
+              "CE",
+              41
+            ],
+            [
+              "GO",
+              41
+            ],
+            [
+              "PR",
+              39
+            ],
+            [
+              "RJ",
+              38
+            ],
+            [
+              "BA",
+              35
+            ],
+            [
+              "PE",
+              33
+            ],
+            [
+              "RS",
+              31
+            ],
+            [
+              "MG",
+              24
+            ]
+          ]
+        }
+      }
+    },
+    "sellers": {
+      "file": "olist_sellers_dataset.csv",
+      "file_format": {
+        "size_bytes": 1449,
+        "sha256": "de196a6a66947bd870c619655f5f1207b758e1d96d89c344d33c07c8cf418eec",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 25,
+      "columns": 4,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "seller_id"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "seller_id"
+      ],
+      "column_profiles": {
+        "seller_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 25,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "seller_zip_code_prefix": {
+          "contract_type": "zip_prefix",
+          "inferred_type": "zip5",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 21,
+          "min_length": 5,
+          "max_length": 5,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "top_values": [
+            [
+              "30476",
+              3
+            ],
+            [
+              "09024",
+              2
+            ],
+            [
+              "22418",
+              2
+            ],
+            [
+              "04648",
+              1
+            ],
+            [
+              "13057",
+              1
+            ],
+            [
+              "20130",
+              1
+            ],
+            [
+              "21728",
+              1
+            ],
+            [
+              "30447",
+              1
+            ],
+            [
+              "40653",
+              1
+            ],
+            [
+              "41139",
+              1
+            ]
+          ]
+        },
+        "seller_city": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 12,
+          "min_length": 6,
+          "max_length": 14,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "belo horizonte",
+              4
+            ],
+            [
+              "rio de janeiro",
+              4
+            ],
+            [
+              "florianopolis",
+              3
+            ],
+            [
+              "fortaleza",
+              3
+            ],
+            [
+              "sao paulo",
+              3
+            ],
+            [
+              "salvador",
+              2
+            ],
+            [
+              "brasilia",
+              1
+            ],
+            [
+              "campinas",
+              1
+            ],
+            [
+              "curitiba",
+              1
+            ],
+            [
+              "goiania",
+              1
+            ]
+          ]
+        },
+        "seller_state": {
+          "contract_type": "state",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 11,
+          "min_length": 2,
+          "max_length": 2,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 25,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "MG",
+              4
+            ],
+            [
+              "RJ",
+              4
+            ],
+            [
+              "SP",
+              4
+            ],
+            [
+              "CE",
+              3
+            ],
+            [
+              "SC",
+              3
+            ],
+            [
+              "BA",
+              2
+            ],
+            [
+              "DF",
+              1
+            ],
+            [
+              "GO",
+              1
+            ],
+            [
+              "PE",
+              1
+            ],
+            [
+              "PR",
+              1
+            ]
+          ]
+        }
+      }
+    },
+    "products": {
+      "file": "olist_products_dataset.csv",
+      "file_format": {
+        "size_bytes": 5948,
+        "sha256": "507204d09e48bfb3a8c3d6971d10bfa42499880ca6038c4e7ab718383491dffd",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 80,
+      "columns": 9,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "product_id"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "product_id"
+      ],
+      "column_profiles": {
+        "product_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 80,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "product_category_name": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": true,
+          "missing": 3,
+          "missing_pct": 3.75,
+          "distinct": 13,
+          "min_length": 8,
+          "max_length": 22,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "telefonia",
+              12
+            ],
+            [
+              "perfumaria",
+              10
+            ],
+            [
+              "esporte_lazer",
+              9
+            ],
+            [
+              "ferramentas_jardim",
+              9
+            ],
+            [
+              "automotivo",
+              6
+            ],
+            [
+              "cama_mesa_banho",
+              6
+            ],
+            [
+              "informatica_acessorios",
+              6
+            ],
+            [
+              "beleza_saude",
+              4
+            ],
+            [
+              "brinquedos",
+              4
+            ],
+            [
+              "moveis_decoracao",
+              3
+            ]
+          ]
+        },
+        "product_name_lenght": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 3,
+          "missing_pct": 3.75,
+          "distinct": 44,
+          "min_length": 2,
+          "max_length": 2,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 11.0,
+            "p25": 26.0,
+            "median": 45.0,
+            "p75": 61.0,
+            "max": 76.0,
+            "mean": 44.4026,
+            "std": 19.6343,
+            "zeros": 0,
+            "negatives": 0
+          }
+        },
+        "product_description_lenght": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 3,
+          "missing_pct": 3.75,
+          "distinct": 77,
+          "min_length": 2,
+          "max_length": 4,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 70.0,
+            "p25": 1135.0,
+            "median": 1803.0,
+            "p75": 2581.0,
+            "max": 3499.0,
+            "mean": 1808.0519,
+            "std": 1018.0458,
+            "zeros": 0,
+            "negatives": 0
+          }
+        },
+        "product_photos_qty": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 3,
+          "missing_pct": 3.75,
+          "distinct": 8,
+          "min_length": 1,
+          "max_length": 1,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 1.0,
+            "p25": 2.0,
+            "median": 4.0,
+            "p75": 7.0,
+            "max": 8.0,
+            "mean": 4.4675,
+            "std": 2.4039,
+            "zeros": 0,
+            "negatives": 0
+          },
+          "top_values": [
+            [
+              "7",
+              12
+            ],
+            [
+              "1",
+              11
+            ],
+            [
+              "3",
+              11
+            ],
+            [
+              "8",
+              11
+            ],
+            [
+              "5",
+              10
+            ],
+            [
+              "2",
+              9
+            ],
+            [
+              "4",
+              9
+            ],
+            [
+              "6",
+              4
+            ]
+          ]
+        },
+        "product_weight_g": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 2,
+          "missing_pct": 2.5,
+          "distinct": 78,
+          "min_length": 3,
+          "max_length": 5,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 768.0,
+            "p25": 8231.5,
+            "median": 15697.0,
+            "p75": 23139.75,
+            "max": 29819.0,
+            "mean": 15685.5641,
+            "std": 8571.0361,
+            "zeros": 0,
+            "negatives": 0
+          }
+        },
+        "product_length_cm": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 2,
+          "missing_pct": 2.5,
+          "distinct": 57,
+          "min_length": 1,
+          "max_length": 3,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 7.0,
+            "p25": 37.25,
+            "median": 66.0,
+            "p75": 83.5,
+            "max": 104.0,
+            "mean": 61.3077,
+            "std": 28.3431,
+            "zeros": 0,
+            "negatives": 0
+          }
+        },
+        "product_height_cm": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 2,
+          "missing_pct": 2.5,
+          "distinct": 59,
+          "min_length": 1,
+          "max_length": 3,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 2.0,
+            "p25": 25.75,
+            "median": 51.5,
+            "p75": 77.5,
+            "max": 105.0,
+            "mean": 52.5385,
+            "std": 29.5198,
+            "zeros": 0,
+            "negatives": 0
+          }
+        },
+        "product_width_cm": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": true,
+          "missing": 2,
+          "missing_pct": 2.5,
+          "distinct": 58,
+          "min_length": 1,
+          "max_length": 3,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 9.0,
+            "p25": 40.0,
+            "median": 64.0,
+            "p75": 89.75,
+            "max": 117.0,
+            "mean": 64.3205,
+            "std": 30.9979,
+            "zeros": 0,
+            "negatives": 0
+          }
+        }
+      }
+    },
+    "orders": {
+      "file": "olist_orders_dataset.csv",
+      "file_format": {
+        "size_bytes": 69541,
+        "sha256": "76db0a9dbcb4faaf8db00bb30fb7ae261ae56aad953c31ee9ae06a44fd7d9034",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 400,
+      "columns": 8,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "order_id"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "order_id",
+        "customer_id",
+        "order_purchase_timestamp"
+      ],
+      "column_profiles": {
+        "order_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 400,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "customer_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 400,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "order_status": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 8,
+          "min_length": 7,
+          "max_length": 11,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "delivered",
+              354
+            ],
+            [
+              "shipped",
+              13
+            ],
+            [
+              "unavailable",
+              9
+            ],
+            [
+              "canceled",
+              8
+            ],
+            [
+              "created",
+              6
+            ],
+            [
+              "approved",
+              4
+            ],
+            [
+              "processing",
+              4
+            ],
+            [
+              "invoiced",
+              2
+            ]
+          ],
+          "unexpected_values": 0
+        },
+        "order_purchase_timestamp": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 400,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-03 16:44:48",
+            "max": "2018-08-22 02:46:20",
+            "midnight_only": false
+          }
+        },
+        "order_approved_at": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": true,
+          "missing": 13,
+          "missing_pct": 3.25,
+          "distinct": 387,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-05 05:04:03",
+            "max": "2018-08-23 12:36:05",
+            "midnight_only": false
+          }
+        },
+        "order_delivered_carrier_date": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": true,
+          "missing": 33,
+          "missing_pct": 8.25,
+          "distinct": 367,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-10 03:34:51",
+            "max": "2018-08-27 09:15:58",
+            "midnight_only": false
+          }
+        },
+        "order_delivered_customer_date": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": true,
+          "missing": 51,
+          "missing_pct": 12.75,
+          "distinct": 349,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-22 07:09:11",
+            "max": "2018-09-21 03:50:02",
+            "midnight_only": false
+          }
+        },
+        "order_estimated_delivery_date": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 281,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-22 00:00:00",
+            "max": "2018-09-24 00:00:00",
+            "midnight_only": true
+          }
+        }
+      }
+    },
+    "order_items": {
+      "file": "olist_order_items_dataset.csv",
+      "file_format": {
+        "size_bytes": 64022,
+        "sha256": "ad848915c0cf7de669d856bfb85a9691ab69ad43fb866ac855725b96ecdd99d0",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 467,
+      "columns": 7,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "order_id",
+          "order_item_id"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [],
+      "column_profiles": {
+        "order_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 385,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "order_item_id": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 3,
+          "min_length": 1,
+          "max_length": 1,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 1.0,
+            "p25": 1.0,
+            "median": 1.0,
+            "p75": 1.0,
+            "max": 3.0,
+            "mean": 1.2034,
+            "std": 0.4671,
+            "zeros": 0,
+            "negatives": 0
+          },
+          "top_values": [
+            [
+              "1",
+              385
+            ],
+            [
+              "2",
+              69
+            ],
+            [
+              "3",
+              13
+            ]
+          ]
+        },
+        "product_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 80,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "seller_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 25,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "shipping_limit_date": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 385,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-11 18:04:52",
+            "max": "2018-08-30 03:24:37",
+            "midnight_only": false
+          }
+        },
+        "price": {
+          "contract_type": "decimal",
+          "inferred_type": "decimal",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 464,
+          "min_length": 5,
+          "max_length": 7,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 10.12,
+            "p25": 416.88,
+            "median": 773.41,
+            "p75": 1098.785,
+            "max": 1491.99,
+            "mean": 758.2831,
+            "std": 401.5486,
+            "zeros": 0,
+            "negatives": 0
+          }
+        },
+        "freight_value": {
+          "contract_type": "decimal",
+          "inferred_type": "decimal",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 445,
+          "min_length": 4,
+          "max_length": 5,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 0.3,
+            "p25": 13.745,
+            "median": 29.61,
+            "p75": 43.78,
+            "max": 59.96,
+            "mean": 29.4272,
+            "std": 17.4177,
+            "zeros": 0,
+            "negatives": 0
+          }
+        }
+      }
+    },
+    "order_payments": {
+      "file": "olist_order_payments_dataset.csv",
+      "file_format": {
+        "size_bytes": 24011,
+        "sha256": "0cbb02f2c8985fc8c7a8f6ecafdac8c2a231129b073da41b467ddb5ce7c3a9c6",
+        "utf8_bom": false,
+        "line_terminator": "LF",
+        "multiline_records": 0,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 427,
+      "columns": 5,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "order_id",
+          "payment_sequential"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "payment_value"
+      ],
+      "column_profiles": {
+        "order_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 400,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "payment_sequential": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 2,
+          "min_length": 1,
+          "max_length": 1,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 1.0,
+            "p25": 1.0,
+            "median": 1.0,
+            "p75": 1.0,
+            "max": 2.0,
+            "mean": 1.0632,
+            "std": 0.2437,
+            "zeros": 0,
+            "negatives": 0
+          },
+          "top_values": [
+            [
+              "1",
+              400
+            ],
+            [
+              "2",
+              27
+            ]
+          ]
+        },
+        "payment_type": {
+          "contract_type": "string",
+          "inferred_type": "text",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 5,
+          "min_length": 6,
+          "max_length": 11,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_uppercase": 0,
+          "values_with_non_ascii": 0,
+          "top_values": [
+            [
+              "credit_card",
+              290
+            ],
+            [
+              "boleto",
+              76
+            ],
+            [
+              "voucher",
+              51
+            ],
+            [
+              "debit_card",
+              9
+            ],
+            [
+              "not_defined",
+              1
+            ]
+          ],
+          "unexpected_values": 0
+        },
+        "payment_installments": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 10,
+          "min_length": 1,
+          "max_length": 2,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 1.0,
+            "p25": 1.0,
+            "median": 3.0,
+            "p75": 7.0,
+            "max": 10.0,
+            "mean": 3.9789,
+            "std": 3.1826,
+            "zeros": 0,
+            "negatives": 0
+          },
+          "top_values": [
+            [
+              "1",
+              171
+            ],
+            [
+              "7",
+              37
+            ],
+            [
+              "2",
+              33
+            ],
+            [
+              "3",
+              33
+            ],
+            [
+              "10",
+              28
+            ],
+            [
+              "8",
+              28
+            ],
+            [
+              "9",
+              28
+            ],
+            [
+              "6",
+              25
+            ],
+            [
+              "4",
+              22
+            ],
+            [
+              "5",
+              22
+            ]
+          ]
+        },
+        "payment_value": {
+          "contract_type": "decimal",
+          "inferred_type": "decimal",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 427,
+          "min_length": 4,
+          "max_length": 7,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 0.0,
+            "p25": 407.61,
+            "median": 858.56,
+            "p75": 1221.035,
+            "max": 3065.6,
+            "mean": 862.9824,
+            "std": 567.6123,
+            "zeros": 1,
+            "negatives": 0
+          }
+        }
+      }
+    },
+    "order_reviews": {
+      "file": "olist_order_reviews_dataset.csv",
+      "file_format": {
+        "size_bytes": 51394,
+        "sha256": "83d65d5289a04888d0731b7e12c8f0f78c84fc9c39ccca109db29a031ffb69fe",
+        "utf8_bom": false,
+        "line_terminator": "mixed",
+        "multiline_records": 26,
+        "rejected_records": 0,
+        "reject_reasons": []
+      },
+      "rows": 397,
+      "columns": 7,
+      "exact_duplicate_rows": 0,
+      "primary_key": {
+        "columns": [
+          "review_id",
+          "order_id"
+        ],
+        "duplicate_keys": 0,
+        "blank_key_values": 0
+      },
+      "single_column_key_candidates": [
+        "review_answer_timestamp"
+      ],
+      "column_profiles": {
+        "review_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 396,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "order_id": {
+          "contract_type": "id",
+          "inferred_type": "hex32",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 392,
+          "min_length": 32,
+          "max_length": 32,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0
+        },
+        "review_score": {
+          "contract_type": "integer",
+          "inferred_type": "integer",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 5,
+          "min_length": 1,
+          "max_length": 1,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "distribution": {
+            "min": 1.0,
+            "p25": 2.0,
+            "median": 3.0,
+            "p75": 4.0,
+            "max": 5.0,
+            "mean": 3.0756,
+            "std": 1.376,
+            "zeros": 0,
+            "negatives": 0
+          },
+          "top_values": [
+            [
+              "2",
+              85
+            ],
+            [
+              "3",
+              83
+            ],
+            [
+              "4",
+              83
+            ],
+            [
+              "5",
+              81
+            ],
+            [
+              "1",
+              65
+            ]
+          ]
+        },
+        "review_comment_title": {
+          "contract_type": "text",
+          "inferred_type": "text",
+          "nullable_in_contract": true,
+          "missing": 352,
+          "missing_pct": 88.665,
+          "distinct": 6,
+          "min_length": 5,
+          "max_length": 15,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_line_breaks": 0,
+          "top_values": [
+            [
+              "Não recebi",
+              11
+            ],
+            [
+              "Entrega rápida",
+              8
+            ],
+            [
+              "Ótimo",
+              8
+            ],
+            [
+              "Bom, mas \"caro\"",
+              7
+            ],
+            [
+              "Produto ok",
+              7
+            ],
+            [
+              "Recomendo",
+              4
+            ]
+          ]
+        },
+        "review_comment_message": {
+          "contract_type": "text",
+          "inferred_type": "text",
+          "nullable_in_contract": true,
+          "missing": 223,
+          "missing_pct": 56.1713,
+          "distinct": 7,
+          "min_length": 3,
+          "max_length": 47,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "values_with_line_breaks": 26,
+          "top_values": [
+            [
+              "Prazo de entrega não cumprido.",
+              28
+            ],
+            [
+              "Texto sintético, com vírgula, para testar CSV.",
+              27
+            ],
+            [
+              "Disse \"excelente\" na embalagem.",
+              26
+            ],
+            [
+              "Linha um do comentário\nlinha dois do comentário",
+              26
+            ],
+            [
+              "Ok.",
+              25
+            ],
+            [
+              "Produto chegou bem, recomendo.",
+              24
+            ],
+            [
+              "Comentário sintético de teste.",
+              18
+            ]
+          ]
+        },
+        "review_creation_date": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 292,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-23 00:00:00",
+            "max": "2018-09-25 00:00:00",
+            "midnight_only": true
+          }
+        },
+        "review_answer_timestamp": {
+          "contract_type": "datetime",
+          "inferred_type": "datetime",
+          "nullable_in_contract": false,
+          "missing": 0,
+          "missing_pct": 0.0,
+          "distinct": 397,
+          "min_length": 19,
+          "max_length": 19,
+          "leading_trailing_whitespace": 0,
+          "invalid_for_contract_type": 0,
+          "date_range": {
+            "min": "2017-01-27 18:50:42",
+            "max": "2018-09-27 15:25:59",
+            "midnight_only": false
+          }
+        }
+      }
+    }
+  },
+  "relationships": [
+    {
+      "child": "customers.customer_zip_code_prefix",
+      "parent": "geolocation.geolocation_zip_code_prefix",
+      "enforced": false,
+      "child_rows_with_key": 400,
+      "orphan_rows": 100,
+      "distinct_orphan_keys": 12,
+      "max_children_per_parent": 16,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "sellers.seller_zip_code_prefix",
+      "parent": "geolocation.geolocation_zip_code_prefix",
+      "enforced": false,
+      "child_rows_with_key": 25,
+      "orphan_rows": 11,
+      "distinct_orphan_keys": 8,
+      "max_children_per_parent": 3,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "products.product_category_name",
+      "parent": "category_translation.product_category_name",
+      "enforced": false,
+      "child_rows_with_key": 77,
+      "orphan_rows": 2,
+      "distinct_orphan_keys": 1,
+      "max_children_per_parent": 12,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "orders.customer_id",
+      "parent": "customers.customer_id",
+      "enforced": true,
+      "child_rows_with_key": 400,
+      "orphan_rows": 0,
+      "distinct_orphan_keys": 0,
+      "max_children_per_parent": 1,
+      "cardinality": "one-to-one (observed)"
+    },
+    {
+      "child": "order_items.order_id",
+      "parent": "orders.order_id",
+      "enforced": true,
+      "child_rows_with_key": 467,
+      "orphan_rows": 0,
+      "distinct_orphan_keys": 0,
+      "max_children_per_parent": 3,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "order_items.product_id",
+      "parent": "products.product_id",
+      "enforced": true,
+      "child_rows_with_key": 467,
+      "orphan_rows": 0,
+      "distinct_orphan_keys": 0,
+      "max_children_per_parent": 14,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "order_items.seller_id",
+      "parent": "sellers.seller_id",
+      "enforced": true,
+      "child_rows_with_key": 467,
+      "orphan_rows": 0,
+      "distinct_orphan_keys": 0,
+      "max_children_per_parent": 30,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "order_payments.order_id",
+      "parent": "orders.order_id",
+      "enforced": true,
+      "child_rows_with_key": 427,
+      "orphan_rows": 0,
+      "distinct_orphan_keys": 0,
+      "max_children_per_parent": 2,
+      "cardinality": "one-to-many"
+    },
+    {
+      "child": "order_reviews.order_id",
+      "parent": "orders.order_id",
+      "enforced": true,
+      "child_rows_with_key": 397,
+      "orphan_rows": 0,
+      "distinct_orphan_keys": 0,
+      "max_children_per_parent": 2,
+      "cardinality": "one-to-many"
+    }
+  ]
+}

@@ -4,35 +4,40 @@ An end-to-end analytics project on the
 [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce).
 It covers:
 
-- **Python ETL**: extract, validate and clean the nine source CSVs.
-- **MySQL 8 warehouse**: a raw staging layer, then a star schema.
+- **Python ETL**: profile, validate, load and clean the nine source CSVs.
+- **MySQL 8 warehouse**: raw, staging and warehouse layers, ending in a star schema.
+- **Data quality**: 135 automated checks with Markdown/JSON reports.
 - **SQL analytics**: logistics and business KPIs exposed as views.
 - **Power BI**: dashboards on top of the warehouse views.
 
-> **Status: Phase 1 (project foundation).** This phase delivers the repository
-> structure, configuration, source-file contract, synthetic test data and
-> tooling. The ETL, the warehouse model, the analytics and the dashboards
-> come in later phases.
+> **Status: Phase 1 (foundation and data engineering).** Phase 1 delivers the
+> repository foundation, plus profiling, the three-layer MySQL pipeline
+> (raw → staging → warehouse), cleaning with an audit trail, the
+> data-quality framework and the dimensional model. Analytical SQL
+> (Phase 2) and the dashboards come later.
+> See [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md).
 
 ## Architecture
 
 ```
- Original Olist CSVs (local only, never in Git)
+ Original Olist CSVs (local only, never in Git) │ synthetic sample (data/sample)
             │
             ▼
- ┌──────────────────────┐    contract check: headers, types, keys
- │ Python ETL (src/)    │──► schemas.py / source_files.py
- │ extract → validate → │
- │ clean → load         │
- └──────────┬───────────┘
-            ▼
- ┌──────────────────────┐    ┌──────────────────────────────┐
- │ MySQL  olist_raw     │──► │ MySQL  olist_dw              │
- │ 1 table per CSV      │SQL │ star schema + vw_* KPI views │
- └──────────────────────┘    └──────────────┬───────────────┘
-                                            ▼
-                                 Power BI Desktop (Windows)
+ ┌──────────────────────────────┐  profiling, header contract, per-record
+ │ Python pipeline (src/)       │  validation, SHA-256 idempotency, rejects
+ └──────────────┬───────────────┘
+                ▼
+ MySQL  olist_raw        1 table per CSV, values exactly as read + load audit
+                ▼  cleaning rules, issues, quarantine, reconciliation
+ MySQL  olist_staging    typed, keyed, standardised tables + run/DQ audit
+                ▼  SQL transforms
+ MySQL  olist_warehouse  star schema (4 dimensions, 4 facts)
+                ▼
+ data-quality checks on all layers ─► reports/  ;  Power BI Desktop (later phase)
 ```
+
+Synthetic data and tests use separate schemas (`olist_test_raw`,
+`olist_test_staging`, `olist_test_warehouse`), so they never mix with the real data.
 
 ## Repository layout
 
@@ -43,20 +48,34 @@ It covers:
 │   ├── processed/         intermediate outputs (git-ignored)
 │   ├── exports/           CSV exports for BI fallback (git-ignored)
 │   └── sample/            SYNTHETIC test data (committed, clearly labelled)
-├── docs/                  dataset attribution, licence, data contract
+├── docs/                  dataset, data engineering, cleaning rules, data
+│   │                      quality, data dictionary, dimensional model
+│   └── reports/           example reports from the SYNTHETIC sample
 ├── notebooks/             exploratory analysis (later phase)
 ├── powerbi/               Power BI templates and DAX docs (later phase)
 ├── scripts/
 │   ├── cloud/             disposable Linux dev DB set-up
 │   └── windows/           PowerShell set-up for local development
 ├── sql/
-│   └── setup/             schema creation (run once as admin)
+│   ├── setup/             schema creation (run once as admin)
+│   ├── raw/               load-audit tables (raw tables come from ddl.py)
+│   ├── staging/           staging and audit tables
+│   └── warehouse/         star-schema tables and loads
 ├── src/olist_analytics/   Python package
 │   ├── config.py          typed settings from .env / environment
-│   ├── db.py              SQLAlchemy engine factory
+│   ├── db.py              engine factory, SQL rendering, bulk insert
 │   ├── schemas.py         contract for the 9 source CSV files
 │   ├── source_files.py    header validation (+ CLI)
 │   ├── synthetic.py       deterministic synthetic data generator (+ CLI)
+│   ├── csv_reader.py      validating CSV reader (per-record rejects)
+│   ├── profiling.py       dataset profiling report (+ CLI)
+│   ├── ddl.py             raw-table DDL generated from the contract
+│   ├── ingestion.py       files → raw layer (idempotent, audited)
+│   ├── cleaning.py        cleaning rules (pure pandas)
+│   ├── staging.py         raw → staging, issues, quarantine, audit
+│   ├── warehouse.py       staging → star schema
+│   ├── quality.py         data-quality checks and reports
+│   ├── pipeline.py        `olist-pipeline` CLI
 │   └── logging_utils.py
 ├── tests/                 unit tests, plus integration tests (MySQL) and
                            real-data tests that are skipped unless configured
@@ -81,9 +100,13 @@ It covers:
    ```
 2. **Create the database** in MySQL Workbench as `root`:
    - run `sql\setup\01_create_schemas.sql`;
+   - open `config\mysql\create_admin_user.example.sql`, replace
+     `<ADMIN_PASSWORD>` and run it;
    - open `config\mysql\create_app_user.example.sql`, replace
-     `<STRONG_PASSWORD>` and run it. **Do not save the edited file inside the
+     `<STRONG_PASSWORD>` and run it. **Do not save the edited files inside the
      repository.**
+   - create the raw tables as the administrator (prompts for its password):
+     `olist-admin migrate` and `olist-admin migrate --schema-prefix olist_test`.
 3. **Configure** `.env`, which the set-up script created from `.env.example`:
    ```ini
    OLIST_DB_PASSWORD=<the password from step 2>
@@ -96,14 +119,21 @@ It covers:
    olist-check-sources         # checks the 9 original files against the contract
    pytest                      # unit tests + MySQL + real-data checks
    ```
+5. **Run the pipeline** (see [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)):
+   ```powershell
+   olist-pipeline run --sample --schema-prefix olist_test   # synthetic, test schemas
+   olist-pipeline run                                       # original data
+   ```
 
 ## Cloud / Linux set-up (synthetic data only)
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
+git config core.hooksPath .githooks          # enable the pre-commit guard
 sudo bash scripts/cloud/setup_mysql_dev.sh   # optional disposable MySQL; writes .env
 pytest
+olist-pipeline run --sample --schema-prefix olist_test
 ```
 
 ## Everyday commands
@@ -113,8 +143,14 @@ pytest
 | `olist-check-config` | Show the effective configuration (secrets masked) |
 | `olist-check-sources [DIR]` | Validate CSV headers against the contract |
 | `olist-generate-sample` | Regenerate the synthetic sample (byte-identical) |
+| `olist-pipeline profile` | Profile the nine files (Markdown + JSON report) |
+| `olist-pipeline run` | Load raw → staging → warehouse, then run the data-quality checks |
+| `olist-pipeline <step>` | Run one step: `init-db`, `ingest`, `stage`, `warehouse` or `quality` |
+| `olist-admin migrate` | Administrator: create or migrate the raw tables |
+| `olist-admin check-permissions` | Verify the pipeline user cannot change raw records |
+| `olist-check-repo` | Check staged files for original data, real reports, credentials and artefacts (`--all`: whole tree) |
 | `pytest` | Run all tests; integration and real-data tests skip when not configured |
-| `pytest -m integration` | MySQL smoke tests only |
+| `pytest -m integration` | MySQL tests only (in the `olist_test_*` schemas) |
 | `pytest -m real_data` | Check the original files only |
 | `ruff check . && ruff format --check .` | Lint and check formatting (PEP 8) |
 | `mypy` | Strict type checking |
@@ -123,15 +159,32 @@ pytest
 
 - **The original dataset is never committed.** `.gitignore` blocks the
   original file names, `data/raw/`, archives and `.pbix` files, which embed
-  data.
+  data. Because `.gitignore` can be bypassed (`git add -f`, renamed files,
+  other folders), a **pre-commit guard** (`.githooks/pre-commit`, which runs
+  `olist-check-repo`) also inspects every staged file by name and content.
+  It refuses: Olist source files by name or header anywhere outside
+  `data/sample`; sample files whose SHA-256 differs from the synthetic
+  fingerprints; archives, Power BI, database files and SQL dumps; generated
+  reports outside `docs/reports/*_synthetic.*` or not labelled SYNTHETIC;
+  `.env` files, keys and literal passwords (including the values in your
+  local `.env`); virtual environments, caches, logs and local data folders;
+  and files over 5 MB. Enable it once per clone with
+  `git config core.hooksPath .githooks` (the Windows set-up script does this).
+  The test suite runs the same checks over the whole working tree.
 - **The synthetic sample is for testing only.** It is randomly generated,
   labelled in its folder and its manifest, and never used for insights.
 - **No credentials in code.** Settings come from `.env` (git-ignored) or
   environment variables. The template holds only placeholders, and the code
   refuses to connect with the placeholder password. Passwords are masked in
   every `repr`, log and CLI output.
-- **Least privilege.** The pipeline user only has rights on the two project
-  schemas, and Power BI can use a separate read-only user.
+- **Least privilege.** The pipeline user only has rights on the project
+  schemas (three real, three test). In the raw schema it can only SELECT and
+  INSERT, so raw source records can never be updated or deleted. Schema
+  changes run under a separate administrator account (`olist-admin migrate`),
+  and Power BI can use a separate read-only user. See
+  [Database permissions](docs/DATA_ENGINEERING.md#database-permissions).
+- **Reports from real data stay local.** `reports/` is git-ignored. Only the
+  synthetic example reports in `docs/reports/` are committed.
 - **Safe identifiers.** Schema names are validated before they are used in
   SQL.
 
@@ -140,14 +193,9 @@ pytest
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Environment inspection and plan | ✅ |
-| 1 | Project foundation (this phase) | ✅ |
-| 2 | Data profiling and quality rules | ⏳ |
-| 3 | MySQL raw layer, star schema, idempotent loading | ⏳ |
-| 4 | Logistics SQL analytics (delivery time, OTD, freight, routes) | ⏳ |
-| 5 | BI SQL analytics (revenue, cohorts, RFM, reviews, sellers) | ⏳ |
-| 6 | Python EDA and statistics | ⏳ |
-| 7 | Power BI model, DAX measures, dashboards | ⏳ |
-| 8 | Testing, documentation, insights report | ⏳ |
+| 1 | Project foundation; profiling, raw/staging/warehouse layers, cleaning, data quality, dimensional model | ✅ (pending review) |
+| 2 | Analytical SQL: logistics and business KPIs on the warehouse | ⏳ |
+| later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
 
 ## Dataset attribution and licence
 

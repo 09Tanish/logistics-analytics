@@ -64,6 +64,15 @@ coverage.xml
 # Jupyter
 .ipynb_checkpoints/
 
+# Generated reports (may describe the real dataset)
+# Anchored to the root: docs/reports/ holds the committed SYNTHETIC examples.
+/reports/
+# In docs/reports only the synthetic examples may be committed.
+docs/reports/*
+!docs/reports/README.md
+!docs/reports/*_synthetic.md
+!docs/reports/*_synthetic.json
+
 # Logs
 logs/*
 !logs/.gitkeep

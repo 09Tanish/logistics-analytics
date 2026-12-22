@@ -9,12 +9,13 @@ environment) and the server is reachable. Run on their own with:
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
-from olist_analytics.config import Settings, load_settings
+from olist_analytics.config import LAYERS, Layer, Settings, load_settings
 from olist_analytics.db import make_engine
 
 pytestmark = pytest.mark.integration
@@ -47,19 +48,21 @@ def test_server_is_mysql_8_or_newer(engine: Engine) -> None:
 
 
 def test_project_schemas_exist_with_utf8mb4(engine: Engine, settings: Settings) -> None:
+    expected = {settings.db.schema_for(layer) for layer in LAYERS}
+    expected |= {settings.db.with_schema_prefix("olist_test").schema_for(layer) for layer in LAYERS}
     query = text(
-        "SELECT schema_name, default_character_set_name "
-        "FROM information_schema.schemata WHERE schema_name IN (:raw, :dw)"
+        "SELECT schema_name, default_character_set_name FROM information_schema.schemata "
+        "WHERE schema_name LIKE 'olist%'"
     )
     with engine.connect() as conn:
-        result = conn.execute(query, {"raw": settings.db.raw_schema, "dw": settings.db.dw_schema})
-        rows = {str(name): str(charset) for name, charset in result}
-    assert rows == {settings.db.raw_schema: "utf8mb4", settings.db.dw_schema: "utf8mb4"}
+        rows = {str(name): str(charset) for name, charset in conn.execute(query)}
+    assert expected <= set(rows), sorted(expected - set(rows))
+    assert all(rows[name] == "utf8mb4" for name in expected)
 
 
-@pytest.mark.parametrize("layer", ["raw", "dw"])
-def test_app_user_can_create_and_drop_tables(settings: Settings, layer: str) -> None:
-    eng = make_engine(settings, layer)  # type: ignore[arg-type]
+@pytest.mark.parametrize("layer", LAYERS)
+def test_app_user_can_create_and_drop_tables(settings: Settings, layer: Layer) -> None:
+    eng = make_engine(replace(settings, db=settings.db.with_schema_prefix("olist_test")), layer)
     try:
         with eng.begin() as conn:
             conn.execute(text("DROP TABLE IF EXISTS _smoke_test"))

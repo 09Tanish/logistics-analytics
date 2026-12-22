@@ -12,9 +12,9 @@ import os
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from dotenv import dotenv_values
 
@@ -27,6 +27,9 @@ PLACEHOLDER_PASSWORDS = frozenset({"change_me", "changeme", "password"})
 # MySQL identifiers are interpolated into DDL, so restrict them strictly.
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _MASK = "********"
+
+Layer = Literal["raw", "staging", "warehouse"]
+LAYERS: tuple[Layer, ...] = ("raw", "staging", "warehouse")
 
 
 class ConfigError(ValueError):
@@ -74,7 +77,8 @@ class DatabaseSettings:
     user: str
     password: str = field(repr=False)
     raw_schema: str = "olist_raw"
-    dw_schema: str = "olist_dw"
+    staging_schema: str = "olist_staging"
+    warehouse_schema: str = "olist_warehouse"
     ssl_ca: Path | None = None
 
     def __post_init__(self) -> None:
@@ -85,9 +89,34 @@ class DatabaseSettings:
         if not self.user:
             raise ConfigError("OLIST_DB_USER must not be empty.")
         validate_identifier(self.raw_schema, "OLIST_DB_RAW_SCHEMA")
-        validate_identifier(self.dw_schema, "OLIST_DB_DW_SCHEMA")
-        if self.raw_schema == self.dw_schema:
-            raise ConfigError("OLIST_DB_RAW_SCHEMA and OLIST_DB_DW_SCHEMA must differ.")
+        validate_identifier(self.staging_schema, "OLIST_DB_STAGING_SCHEMA")
+        validate_identifier(self.warehouse_schema, "OLIST_DB_WAREHOUSE_SCHEMA")
+        if len({self.raw_schema, self.staging_schema, self.warehouse_schema}) != 3:
+            raise ConfigError(
+                "OLIST_DB_RAW_SCHEMA, OLIST_DB_STAGING_SCHEMA and "
+                "OLIST_DB_WAREHOUSE_SCHEMA must all differ."
+            )
+
+    def schema_for(self, layer: Layer) -> str:
+        """Schema name of a pipeline layer."""
+        return {
+            "raw": self.raw_schema,
+            "staging": self.staging_schema,
+            "warehouse": self.warehouse_schema,
+        }[layer]
+
+    def with_schema_prefix(self, prefix: str) -> DatabaseSettings:
+        """Copy using ``<prefix>_raw``, ``<prefix>_staging`` and ``<prefix>_warehouse``.
+
+        Used by the integration tests so they never touch the real schemas.
+        """
+        validate_identifier(prefix, "schema prefix")
+        return replace(
+            self,
+            raw_schema=f"{prefix}_raw",
+            staging_schema=f"{prefix}_staging",
+            warehouse_schema=f"{prefix}_warehouse",
+        )
 
     @property
     def has_usable_password(self) -> bool:
@@ -97,8 +126,8 @@ class DatabaseSettings:
     def url(self, schema: str | None = None) -> URL:
         """Build a SQLAlchemy URL for PyMySQL (credentials are escaped safely).
 
-        ``schema`` defaults to no database selected; pass ``raw_schema`` or
-        ``dw_schema`` to connect to one of them.
+        ``schema`` defaults to no database selected; pass one of the layer
+        schemas (see :meth:`schema_for`) to connect to it.
         """
         if not self.has_usable_password:
             raise ConfigError(
@@ -128,7 +157,8 @@ class DatabaseSettings:
             "user": self.user,
             "password": _MASK if self.password else "(not set)",
             "raw_schema": self.raw_schema,
-            "dw_schema": self.dw_schema,
+            "staging_schema": self.staging_schema,
+            "warehouse_schema": self.warehouse_schema,
             "ssl_ca": str(self.ssl_ca) if self.ssl_ca else "(none)",
         }
 
@@ -143,6 +173,7 @@ class Settings:
     raw_data_dir: Path
     sample_data_dir: Path
     processed_data_dir: Path
+    reports_dir: Path
     db: DatabaseSettings
 
     def safe_summary(self) -> dict[str, str]:
@@ -154,6 +185,7 @@ class Settings:
             "raw_data_dir": str(self.raw_data_dir),
             "sample_data_dir": str(self.sample_data_dir),
             "processed_data_dir": str(self.processed_data_dir),
+            "reports_dir": str(self.reports_dir),
         }
         summary.update({f"db.{k}": v for k, v in self.db.safe_summary().items()})
         return summary
@@ -210,7 +242,8 @@ def load_settings(
         # Passwords are not stripped: surrounding spaces may be intentional.
         password=values.get("OLIST_DB_PASSWORD", ""),
         raw_schema=get("OLIST_DB_RAW_SCHEMA", "olist_raw"),
-        dw_schema=get("OLIST_DB_DW_SCHEMA", "olist_dw"),
+        staging_schema=get("OLIST_DB_STAGING_SCHEMA", "olist_staging"),
+        warehouse_schema=get("OLIST_DB_WAREHOUSE_SCHEMA", "olist_warehouse"),
         ssl_ca=_resolve_path(ssl_ca, root) if ssl_ca else None,
     )
     return Settings(
@@ -220,6 +253,7 @@ def load_settings(
         raw_data_dir=_resolve_path(get("OLIST_RAW_DATA_DIR", "data/raw"), root),
         sample_data_dir=_resolve_path(get("OLIST_SAMPLE_DATA_DIR", "data/sample"), root),
         processed_data_dir=_resolve_path(get("OLIST_PROCESSED_DATA_DIR", "data/processed"), root),
+        reports_dir=_resolve_path(get("OLIST_REPORTS_DIR", "reports"), root),
         db=db,
     )
 

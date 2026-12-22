@@ -35,6 +35,11 @@ $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 & $Python -m pip install --upgrade pip
 & $Python -m pip install -e ".[dev]"
 
+# Pre-commit guard: refuses commits containing original data, real-data
+# reports, credentials or local artefacts (see README.md).
+git config core.hooksPath .githooks
+Write-Host "Enabled the pre-commit guard (.githooks/pre-commit)."
+
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
     Write-Host "Created .env from .env.example. Edit it and set OLIST_DB_PASSWORD and OLIST_RAW_DATA_DIR."

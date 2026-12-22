@@ -1,0 +1,90 @@
+"""Unit tests for the administrator settings (no database needed)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from olist_analytics.admin import (
+    DEFAULT_ADMIN_USER,
+    MUTATING,
+    RAW_REQUIRED,
+    AdminError,
+    admin_settings,
+)
+from olist_analytics.config import Settings, load_settings
+
+SECRET = "admin-" + "s3cret-value"  # built at runtime; not a real credential
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    env = {"OLIST_DB_PASSWORD": "app-" + "pw-value", "OLIST_DB_USER": "olist_app"}
+    loaded = load_settings(env_file=tmp_path / "missing.env", environ=env, project_root=tmp_path)
+    return replace(loaded, project_root=tmp_path)
+
+
+def test_admin_settings_use_admin_account_and_keep_schemas(settings: Settings) -> None:
+    admin = admin_settings(settings, environ={"OLIST_DB_ADMIN_PASSWORD": SECRET}, prompt=False)
+    assert admin.db.user == DEFAULT_ADMIN_USER
+    assert admin.db.password == SECRET
+    assert admin.db.raw_schema == settings.db.raw_schema
+    assert admin.db.host == settings.db.host
+    assert SECRET not in repr(admin.db)
+    assert SECRET not in str(admin.db.safe_summary())
+
+
+def test_admin_settings_read_dotenv(settings: Settings) -> None:
+    (settings.project_root / ".env").write_text(
+        f"OLIST_DB_ADMIN_USER=root\nOLIST_DB_ADMIN_PASSWORD={SECRET}\n", encoding="utf-8"
+    )
+    admin = admin_settings(settings, environ={}, prompt=False)
+    assert (admin.db.user, admin.db.password) == ("root", SECRET)
+
+
+def test_admin_settings_require_a_password(settings: Settings) -> None:
+    with pytest.raises(AdminError, match="OLIST_DB_ADMIN_PASSWORD"):
+        admin_settings(settings, environ={}, prompt=False)
+
+
+def test_admin_account_must_differ_from_pipeline_user(settings: Settings) -> None:
+    with pytest.raises(AdminError, match="must differ"):
+        admin_settings(
+            settings,
+            environ={"OLIST_DB_ADMIN_USER": "olist_app", "OLIST_DB_ADMIN_PASSWORD": SECRET},
+            prompt=False,
+        )
+
+
+def test_required_raw_rights_exclude_every_mutation() -> None:
+    assert {"SELECT", "INSERT"} == RAW_REQUIRED
+    assert {"UPDATE", "DELETE", "DROP", "ALTER"} <= MUTATING
+    assert not RAW_REQUIRED & MUTATING
+
+
+def test_grant_templates_keep_real_raw_insert_only() -> None:
+    root = Path(__file__).resolve().parents[1]
+    app = (root / "config/mysql/create_app_user.example.sql").read_text(encoding="utf-8")
+    grants = [
+        line for line in app.splitlines() if not line.startswith("--") and " ON olist_raw.*" in line
+    ]
+    assert grants == [
+        "REVOKE IF EXISTS ALL PRIVILEGES ON olist_raw.* FROM 'olist_app'@'localhost';",
+        "GRANT SELECT, INSERT ON olist_raw.* TO 'olist_app'@'localhost';",
+    ]
+    test_raw = [
+        line
+        for line in app.splitlines()
+        if line.startswith("GRANT") and " ON olist_test_raw.*" in line
+    ]
+    assert test_raw == [
+        "GRANT SELECT, INSERT, CREATE, DROP, REFERENCES ON olist_test_raw.* "
+        "TO 'olist_app'@'localhost';"
+    ]
+    assert "ON *.*" not in app
+    admin = (root / "config/mysql/create_admin_user.example.sql").read_text(encoding="utf-8")
+    assert "<ADMIN_PASSWORD>" in admin
+    assert "ON *.*" not in admin
+    assert "WITH GRANT OPTION" not in admin

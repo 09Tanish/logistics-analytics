@@ -1,19 +1,25 @@
 # sql/
 
-SQL scripts for MySQL 8.0+, run in numeric order within each folder.
+SQL scripts for MySQL 8.0+. The pipeline (`olist-pipeline`) runs them in
+numeric order within each folder; only `setup/` is run by hand.
 
-| Folder | Purpose | Run as | Phase |
+| Folder | Purpose | Run by | Re-runnable |
 |---|---|---|---|
-| `setup/` | Create the `olist_raw` and `olist_dw` schemas (utf8mb4) | MySQL admin, once | 1 |
-| `raw/` | Staging tables that mirror the source CSVs | `olist_app` | 3 |
-| `dw/` | Star-schema tables and transforms | `olist_app` | 3 |
-| `views/` | `vw_*` reporting views consumed by Power BI | `olist_app` | 4–5 |
-| `analysis/` | Ad-hoc analytical queries | any read user | 4–5 |
+| `setup/` | Create the three project schemas and the three `olist_test_*` schemas (utf8mb4) | MySQL admin, once | yes (`IF NOT EXISTS`) |
+| `raw/` | Load-audit tables `etl_load_log`, `etl_load_rejects`. The nine raw tables are generated from the contract by `src/olist_analytics/ddl.py`. | `olist-admin migrate` (administrator) | yes |
+| `staging/` | `00`: persistent run, cleaning and DQ audit tables. `01`: typed staging tables, issues and quarantine (dropped and re-created on every staging run). | `olist-pipeline stage` | yes |
+| `warehouse/` | `01`: star-schema tables. `02`: dimensions. `03`: facts. Rebuilt on every run. | `olist-pipeline warehouse` | yes |
 
 Conventions:
 
-- Every script can be re-run safely (`IF NOT EXISTS`, `CREATE OR REPLACE VIEW`).
+- Scripts outside `setup/` never name a schema. They use the placeholders
+  `{{raw}}`, `{{staging}}` and `{{warehouse}}`, which the pipeline replaces with
+  the configured (validated, back-quoted) schema names. So the same scripts
+  serve the real schemas and the `olist_test_*` schemas.
+- Statements end with `;` at the end of a line, and `--` comments take a whole line.
 - No credentials appear in any script. User creation lives in
-  `config/mysql/create_app_user.example.sql` as a template.
-- Schema names are the defaults `olist_raw` and `olist_dw`. If you change them
-  in `.env`, update `setup/01_create_schemas.sql` to match.
+  `config/mysql/create_app_user.example.sql` (pipeline, insert-only on raw)
+  and `config/mysql/create_admin_user.example.sql` (migrations) as templates.
+- `setup/01_create_schemas.sql` uses the default schema names. If you change
+  them in `.env`, update that script and the grants to match.
+- Analytical queries and reporting views are Phase 2 and are not here yet.

@@ -24,3 +24,6 @@
 *.pbit  binary
 *.png   binary
 *.xlsx  binary
+
+# Git hooks are shell scripts and must keep LF endings on Windows too.
+.githooks/* text eol=lf
