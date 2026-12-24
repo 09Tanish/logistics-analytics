@@ -8,12 +8,14 @@ It covers:
 - **MySQL 8 warehouse**: raw, staging and warehouse layers, ending in a star schema.
 - **Data quality**: 156 automated checks with Markdown/JSON reports.
 - **SQL analytics**: logistics and business KPIs exposed as views.
-- **Power BI**: dashboards on top of the warehouse views.
+- **Web dashboard**: one page with the KPIs of the synthetic sample.
+- **Power BI**: dashboards on top of the warehouse views (later phase).
 
-> **Status: Phase 2 (KPIs and cloud access) has started.** Done: the three-layer
+> **Status: Phase 2 (KPIs and cloud access) is under way.** Done: the three-layer
 > MySQL pipeline with cleaning, audit trail, data-quality checks and star schema
-> (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), and the KPI
-> views ([docs/KPIS.md](docs/KPIS.md)). Dashboards come next.
+> (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), the KPI views
+> ([docs/KPIS.md](docs/KPIS.md)) and a web dashboard on synthetic data
+> ([docs/DASHBOARD.md](docs/DASHBOARD.md)). The dashboard is not online yet.
 
 ## Architecture
 
@@ -31,7 +33,9 @@ It covers:
                 ▼  SQL transforms
  MySQL  olist_warehouse  star schema (4 dimensions, 4 facts) + 10 KPI views
                 ▼
- data-quality checks on all layers ─► reports/  ;  dashboards (later phase)
+ data-quality checks on all layers ─► reports/
+                ▼  only if none failed, and only for synthetic data
+ web dashboard  one page built from one data file (dashboard/ ─► site/)
 ```
 
 Synthetic data and tests use separate schemas (`olist_test_raw`,
@@ -43,18 +47,20 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ├── .devcontainer/         browser development with GitHub Codespaces
 ├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB
 ├── config/                account templates for MySQL and TiDB (no secrets)
+├── dashboard/             the web page: template, style and script
 ├── data/
 │   ├── raw/               ORIGINAL Olist CSVs go here (git-ignored)
 │   ├── processed/         intermediate outputs (git-ignored)
 │   ├── exports/           CSV exports for BI fallback (git-ignored)
 │   └── sample/            SYNTHETIC test data (committed, clearly labelled)
-├── docs/                  dataset, data engineering, cleaning rules, data
-│   │                      quality, data dictionary, dimensional model, KPIs
+├── docs/                  dataset, data engineering, cleaning rules, data quality,
+│   │                      data dictionary, dimensional model, KPIs, dashboard
 │   └── reports/           example reports from the SYNTHETIC sample
 ├── notebooks/             exploratory analysis (later phase)
 ├── powerbi/               Power BI templates and DAX docs (later phase)
 ├── scripts/
-│   ├── ci/                provision a throwaway test database, verify reports
+│   ├── ci/                provision a throwaway test database, verify the
+│   │                      reports and the dashboard
 │   ├── cloud/             disposable development database on Linux
 │   └── windows/           PowerShell set-up for local development
 ├── sql/
@@ -77,6 +83,8 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 │   ├── warehouse.py       staging → star schema and KPI views
 │   ├── quality.py         data-quality checks and reports
 │   ├── pipeline.py        `olist-pipeline` CLI
+│   ├── kpi_export.py      KPIs of a checked, synthetic run for the dashboard
+│   ├── dashboard.py       `olist-dashboard` CLI: builds the web page
 │   └── logging_utils.py
 ├── tests/                 unit tests, plus integration tests (MySQL) and
                            real-data tests that are skipped unless configured
@@ -102,9 +110,13 @@ Nothing to install: the container has Python, MySQL 8 and the synthetic sample.
 2. In the terminal:
    ```bash
    .venv/bin/python scripts/ci/verify_kpis.py    # the KPIs equal the committed report
-   .venv/bin/python -m pytest                    # all tests, including MySQL
+   .venv/bin/olist-dashboard                     # build the dashboard from the sample
+   .venv/bin/python -m http.server --bind 127.0.0.1 --directory site 8000
    ```
-   The tests empty the test schemas. Load the sample again with
+   The editor offers to open the dashboard in your browser. Only you can open it
+   there, because forwarded ports are private by default. Ctrl+C stops the server.
+3. `.venv/bin/python -m pytest` runs all tests, including MySQL. They empty the test
+   schemas. Load the sample again with
    `.venv/bin/olist-pipeline run --sample --schema-prefix olist_test`.
 
 **Never upload the original Olist files to a codespace.** The pipeline would not
@@ -161,6 +173,7 @@ git config core.hooksPath .githooks          # enable the pre-commit guard
 sudo bash scripts/cloud/setup_mysql_dev.sh   # optional disposable MySQL; writes .env
 pytest
 olist-pipeline run --sample --schema-prefix olist_test
+olist-dashboard                              # the page: site/index.html
 ```
 
 ## Continuous integration
@@ -174,14 +187,17 @@ only**. It uses no secrets and no cloud services:
 - on MySQL 8.0, MySQL 8.4, TiDB 7.5 and TiDB 8.5: the account templates,
   `olist-admin migrate`, the insert-only check, the full pipeline, all 156
   data-quality checks, every KPI view (both reports must be byte-identical to
-  the committed ones) and the integration tests. A skipped database test fails
-  the job;
+  the committed ones), the dashboard and the integration tests. A failed check
+  stops the job before the dashboard is built. Chrome must then show exactly the
+  committed numbers. A skipped database test fails the job;
 - the Codespaces container: its set-up script and the integration tests in it.
 
 Dependencies are installed from `requirements.lock`, which pins every version
 and hash for Python 3.11 – 3.13 on Windows and Linux. Only prebuilt wheels are
 accepted, so installing them never runs unpinned build tools. The command to
 regenerate it is at the top of `requirements.in`.
+
+CI publishes nothing: the dashboard it builds is deleted with the runner.
 
 ## Everyday commands
 
@@ -193,6 +209,7 @@ regenerate it is at the top of `requirements.in`.
 | `olist-pipeline profile` | Profile the nine files (Markdown + JSON report) |
 | `olist-pipeline run` | Load raw → staging → warehouse with its KPI views, then run the data-quality checks |
 | `olist-pipeline <step>` | Run one step: `init-db`, `ingest`, `stage`, `warehouse` or `quality` |
+| `olist-dashboard` | Build the web page with the KPIs of the synthetic sample in `site/` |
 | `olist-admin migrate` | Administrator: create or migrate the raw tables |
 | `olist-admin check-permissions` | Verify the pipeline user cannot change raw records |
 | `olist-check-repo` | Check staged files for original data, real reports, credentials and artefacts (`--all`: whole tree) |
@@ -214,8 +231,8 @@ regenerate it is at the top of `requirements.in`.
   fingerprints; archives, Power BI, database files and SQL dumps; generated
   reports outside `docs/reports/*_synthetic.*` or not labelled SYNTHETIC;
   `.env` files, keys and literal passwords (including the values in your
-  local `.env`); virtual environments, caches, logs and local data folders;
-  and files over 5 MB. Enable it once per clone with
+  local `.env`); virtual environments, caches, logs, the built dashboard and
+  local data folders; and files over 5 MB. Enable it once per clone with
   `git config core.hooksPath .githooks` (the Windows set-up script does this).
   The test suite runs the same checks over the whole working tree.
 - **The synthetic sample is for testing only.** It is randomly generated,
@@ -233,6 +250,9 @@ regenerate it is at the top of `requirements.in`.
   [TiDB](docs/DATA_ENGINEERING.md#tidb) for its limits on that database.
 - **Reports from real data stay local.** `reports/` is git-ignored. Only the
   synthetic example reports in `docs/reports/` are committed.
+- **The web dashboard only shows synthetic data.** `olist-dashboard` reads only the
+  test schemas, stops unless their data is marked synthetic and every check ran
+  without a failure, and labels the page.
 - **Safe identifiers.** Schema names are validated before they are used in
   SQL.
 
@@ -243,7 +263,8 @@ regenerate it is at the top of `requirements.in`.
 | 0 | Environment inspection and plan | ✅ |
 | 1 | Project foundation; profiling, raw/staging/warehouse layers, cleaning, data quality, dimensional model | ✅ |
 | 2 | KPI views, read-only account and browser development | ✅ |
-| 2 | Web dashboard on synthetic data, then a cloud database | ⏳ |
+| 2 | Web dashboard on synthetic data, built and checked in CI | ✅ |
+| 2 | Dashboard online, then a cloud database with a weekly run | ⏳ |
 | later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
 
 ## Dataset attribution and licence

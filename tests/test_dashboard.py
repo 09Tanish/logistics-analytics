@@ -1,0 +1,262 @@
+"""The dashboard without a database: settings, page assembly and the page in a real browser."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+from base64 import b64encode
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from helpers import ROOT, load_ci_script
+from olist_analytics import dashboard
+from olist_analytics.config import Settings, load_settings
+from olist_analytics.dashboard import build_page, write_files
+from olist_analytics.kpi_export import ExportError, _database_name, _json_value, bi_settings
+
+SOURCE = ROOT / "dashboard"
+SECRET = "bi-" + "s3cret-value"  # built at runtime; not a real credential
+verify_dashboard = load_ci_script("verify_dashboard")
+
+
+@pytest.fixture
+def export() -> dict[str, Any]:
+    """The export that the committed reports describe."""
+    return {
+        **verify_dashboard.committed_export(),
+        "run_finished_at_utc": "2026-01-02T03:04:05Z",
+        "database": "MySQL 8.0",
+    }
+
+
+def _page(export: dict[str, Any]) -> str:
+    return build_page(SOURCE, json.dumps(export, separators=(",", ":")))
+
+
+# ---------------------------------------------------------------- export
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    env = {"OLIST_DB_PASSWORD": "app-" + "pw-value", "OLIST_DB_USER": "olist_app"}
+    loaded = load_settings(env_file=tmp_path / "missing.env", environ=env, project_root=tmp_path)
+    return replace(loaded, project_root=tmp_path)
+
+
+def test_read_only_settings_change_nothing_but_the_account(settings: Settings) -> None:
+    found = bi_settings(settings, environ={"OLIST_DB_BI_PASSWORD": SECRET})
+    assert found == replace(settings, db=replace(settings.db, user="olist_bi", password=SECRET))
+    assert SECRET not in repr(found)
+
+
+@pytest.mark.parametrize(
+    ("environ", "message"),
+    [
+        ({}, "OLIST_DB_BI_PASSWORD is not set"),
+        ({"OLIST_DB_BI_PASSWORD": "change_me"}, "OLIST_DB_BI_PASSWORD is not set"),
+        ({"OLIST_DB_BI_PASSWORD": SECRET, "OLIST_DB_BI_USER": "olist_app"}, "must differ"),
+    ],
+)
+def test_the_export_needs_a_separate_read_only_account(
+    settings: Settings, environ: dict[str, str], message: str
+) -> None:
+    with pytest.raises(ExportError, match=message):
+        bi_settings(settings, environ=environ)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (date(2017, 1, 3), '"2017-01-03"'),
+        (Decimal("354118.22"), "354118.22"),
+        (Decimal("5.40"), "5.4"),
+        (Decimal("1250"), "1250"),
+        (400, "400"),
+        ("SP", '"SP"'),
+        (None, "null"),
+    ],
+)
+def test_values_in_the_data_file(value: object, expected: str) -> None:
+    assert json.dumps(_json_value(value)) == expected
+
+
+@pytest.mark.parametrize(
+    ("version", "name"), [("8.0.46", "MySQL 8.0"), ("8.0.11-TiDB-v8.5.8", "TiDB 8.5")]
+)
+def test_database_name_on_the_page(version: str, name: str) -> None:
+    assert _database_name(version) == name
+
+
+# ---------------------------------------------------------------- page assembly
+def test_the_page_allows_only_its_own_style_and_script(export: dict[str, Any]) -> None:
+    page = _page(export)
+    policy = re.search(r'http-equiv="Content-Security-Policy" content="(.+?)"', page)
+    assert policy is not None
+    rules = dict(rule.split(" ", 1) for rule in policy[1].split("; "))
+    for name in ("style", "script"):
+        content = re.findall(rf"<{name}>(.*?)</{name}>", page, re.DOTALL)
+        assert len(content) == 1
+        digest = b64encode(hashlib.sha256(content[0].encode()).digest()).decode()
+        assert rules.pop(f"{name}-src") == f"'sha256-{digest}'"
+    assert rules == {
+        "default-src": "'none'",
+        "img-src": "data:",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+    }
+
+
+def test_the_page_names_no_other_address_and_never_inserts_html() -> None:
+    text = "".join(path.read_text(encoding="utf-8") for path in SOURCE.iterdir())
+    project = "https://github.com/09Tanish/logistics-analytics"
+    assert set(re.findall(r"https?://[^\s\"'`<>]+", text)) == {
+        project,
+        f"{project}/blob/HEAD/docs/KPIS.md",
+        "http://www.w3.org/2000/svg",  # the name of a format, never loaded
+    }
+    assert not re.search(r"(inner|outer|insertAdjacent)HTML|document\.write", text)
+
+
+def test_data_cannot_break_out_of_its_element(export: dict[str, Any]) -> None:
+    category = export["kpis"]["kpi_by_category"][0]
+    category["category"] = "</script><script>alert(1)</script>{{script}}"
+    data = re.search(r'id="data">(.*?)</script>', _page(export), re.DOTALL)
+    assert data is not None
+    assert json.loads(data[1]) == export
+
+
+def test_the_last_good_files_stay_if_writing_fails(tmp_path: Path) -> None:
+    write_files(tmp_path, {"kpis.json": "good", "index.html": "good"})
+    (tmp_path / "index.html.new").mkdir()  # so the second file cannot be written
+    with pytest.raises(OSError, match=r"index\.html"):
+        write_files(tmp_path, {"kpis.json": "new", "index.html": "new"})
+    assert (tmp_path / "kpis.json").read_text() == "good"
+    assert (tmp_path / "index.html").read_text() == "good"
+
+
+def test_the_command_stops_before_connecting_without_the_read_only_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("OLIST_DB_PASSWORD", "app-" + "pw-value")
+    monkeypatch.setenv("OLIST_DB_BI_PASSWORD", "")
+
+    def never(*args: object) -> None:
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(dashboard, "export_kpis", never)
+    assert dashboard.main(["--output", str(tmp_path / "site")]) == 1
+    assert "create_bi_user.example.sql" in capsys.readouterr().err
+    assert not (tmp_path / "site").exists()
+
+
+# ---------------------------------------------------------------- the page in a browser
+@pytest.fixture(scope="module")
+def browser() -> str:
+    found = verify_dashboard.find_browser()
+    if found is None and os.environ.get("OLIST_REQUIRE_BROWSER") != "1":
+        pytest.skip("Google Chrome or Chromium not found; the page itself is not tested.")
+    assert found is not None, "OLIST_REQUIRE_BROWSER=1 but there is no browser"
+    return str(found)
+
+
+def _problems(browser: str, folder: Path, page: str, export: dict[str, Any]) -> list[str]:
+    path = folder / "index.html"
+    path.write_text(page, encoding="utf-8")
+    found = verify_dashboard.page_problems(export, *verify_dashboard.open_page(browser, path))
+    assert isinstance(found, list)
+    return found
+
+
+def test_the_page_shows_the_whole_export(
+    browser: str, tmp_path: Path, export: dict[str, Any]
+) -> None:
+    assert _problems(browser, tmp_path, _page(export), export) == []
+
+
+def test_the_page_copes_with_data_that_the_sample_lacks(
+    browser: str, tmp_path: Path, export: dict[str, Any]
+) -> None:
+    """No warnings, nothing to divide by, unknown names, and text that looks like HTML."""
+    export["checks"] = {"total": 156, "passed": 156, "failed": 0, "warnings": 0}
+    export["warnings"] = []
+    kpis = export["kpis"]
+    for view in ("kpi_by_month", "kpi_delivery_stages_by_month"):  # a month without deliveries
+        kpis[view][3] |= dict.fromkeys(
+            column for column in kpis[view][3] if column.startswith(("avg_", "on_time"))
+        )
+    kpis["kpi_by_customer_state"][0] |= {"customer_state": "unknown", "on_time_pct": None}
+    kpis["kpi_by_delivery_result"][4]["avg_review_score"] = None
+    kpis["kpi_by_category"][0]["category"] = "<b>bold</b></script>"
+    assert _problems(browser, tmp_path, _page(export), export) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "before", "after", "problem"),
+    [
+        ("index.html", "Synthetic data.", "", "the notice about synthetic data is missing"),
+        ("app.js", "time.slice(0, 5)", "time.slice(3, 8)", "the run time or the check counts"),
+        ("app.js", "  onTimeChart();\n", "", "chart 'on-time' is empty"),
+        ("app.js", 'column: "orders_pct"', 'column: "orders"', "chart 'status' is wrong"),
+    ],
+)
+def test_the_verification_finds_a_mistake_in_the_page(
+    browser: str,
+    tmp_path: Path,
+    export: dict[str, Any],
+    name: str,
+    before: str,
+    after: str,
+    problem: str,
+) -> None:
+    source = shutil.copytree(SOURCE, tmp_path / "dashboard")
+    text = (source / name).read_text(encoding="utf-8")
+    assert text.count(before) == 1
+    (source / name).write_text(text.replace(before, after), encoding="utf-8")
+    found = _problems(browser, tmp_path, build_page(source, json.dumps(export)), export)
+    assert any(line.startswith(problem) for line in found), found
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "problem"),
+    [
+        ('"on_time_pct":69.1,', '"on_time_pct":96.1,', "the headline numbers are wrong"),
+        ('"late_orders":108,', '"late_orders":109,', "table 'kpi_overview' is wrong"),
+        ('"kpi_by_route":', '"kpi_by_road":', "the page could not draw the dashboard"),
+        # Blocked by the page's own security policy:
+        ('"use strict";', '"use strict" ;', "the browser reports: "),
+        ("<main hidden>", '<main hidden><img src="https://example.com/">', "the browser reports: "),
+    ],
+)
+def test_the_verification_finds_a_page_that_was_altered(
+    browser: str, tmp_path: Path, export: dict[str, Any], before: str, after: str, problem: str
+) -> None:
+    page = _page(export)
+    assert page.count(before) == 1
+    found = _problems(browser, tmp_path, page.replace(before, after), export)
+    assert any(line.startswith(problem) for line in found), found
+
+
+def test_the_verification_compares_the_data_with_the_committed_reports(
+    export: dict[str, Any],
+) -> None:
+    assert verify_dashboard.data_problems(export) == []
+    export["dataset"] = "original Olist data"
+    export["checks"] = {**export["checks"], "total": 155}
+    export["warnings"] = export["warnings"][1:]
+    export["kpis"]["kpi_by_seller"][0]["orders"] += 1
+    export["kpis"]["kpi_by_road"] = export["kpis"].pop("kpi_by_route")
+    assert [line.rsplit(": ")[1] for line in verify_dashboard.data_problems(export)] == [
+        "dataset",
+        "checks",
+        "warnings",
+        "the SYNTHETIC label",
+        "kpi_by_route",
+        "kpi_by_seller",
+        "kpi_by_road",
+    ]

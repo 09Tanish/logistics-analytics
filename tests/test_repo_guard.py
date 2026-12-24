@@ -162,6 +162,9 @@ def test_kpi_reports_follow_the_same_rule() -> None:
     assert "report" in _rules("notes/summary.md", real)  # renamed, detected by content
     assert "report" in _rules("exports/kpi_report.csv", b"calendar_month,orders\n")
     assert "report" in _rules("exports/report_kpis_2018.csv", b"calendar_month,orders\n")
+    for label in (REAL, SYN):  # the data file of the dashboard
+        content = json.dumps({"dataset": label, "kpis": {}}).encode()
+        assert "report" in _rules("exports/numbers.json", content)
     assert check_file(committed, synthetic) == []
 
 
@@ -251,6 +254,7 @@ def test_key_files_are_blocked(path: str) -> None:
         "data/processed/orders_clean.txt",
         "data/exports/summary.txt",
         "reports/notes.txt",
+        "site/index.html",
         "src/olist_analytics.egg-info/PKG-INFO",
     ],
 )

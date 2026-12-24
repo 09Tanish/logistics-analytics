@@ -5,10 +5,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from helpers import load_ci_script
 from olist_analytics.cleaning import RULES
 from olist_analytics.quality import all_checks
-from olist_analytics.warehouse import WAREHOUSE_TABLES
+from olist_analytics.warehouse import KPI_VIEWS, WAREHOUSE_TABLES
 
 DOCS = Path(__file__).parents[1] / "docs"
 SQL = Path(__file__).parents[1] / "sql"
@@ -44,7 +43,9 @@ def test_every_kpi_view_and_column_is_documented() -> None:
     text = _read("KPIS.md")
     sections = _read("reports/kpi_report_synthetic.md").split("\n## ")[1:]
     views = [section.split("`")[1] for section in sections]
-    assert views == load_ci_script("verify_kpis").kpi_views()
+    script = (SQL / "warehouse" / "04_kpi_views.sql").read_text(encoding="utf-8")
+    assert views == re.findall(r"VIEW \{\{warehouse\}\}\.(kpi_\w+) AS", script)
+    assert views == list(KPI_VIEWS)
     for view, section in zip(views, sections, strict=True):
         table = [line.strip("| ") for line in section.splitlines() if line.startswith("|")]
         overview = view == "kpi_overview"  # one KPI per line

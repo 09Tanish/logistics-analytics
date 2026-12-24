@@ -21,6 +21,8 @@ _PLACEHOLDER_RE = re.compile(r"\{\{(raw|staging|warehouse)\}\}")
 # Errors that mean "this account may not do that": schema, table and column
 # access denied (MySQL and TiDB), and TiDB's own "privilege check fail" (8121).
 ACCESS_DENIED_CODES = frozenset({1044, 1142, 1143, 8121})
+# Unknown database, no such table (or view).
+NOT_FOUND_CODES = frozenset({1049, 1146})
 
 
 def error_code(exc: DBAPIError) -> int | None:
@@ -31,6 +33,11 @@ def error_code(exc: DBAPIError) -> int | None:
 def is_access_denied(exc: DBAPIError) -> bool:
     """True if the server refused the statement for lack of privileges."""
     return error_code(exc) in ACCESS_DENIED_CODES
+
+
+def is_not_found(exc: DBAPIError) -> bool:
+    """True if the statement named a schema, table or view that does not exist."""
+    return error_code(exc) in NOT_FOUND_CODES
 
 
 def make_engine(settings: Settings, layer: Layer | None = None, echo: bool = False) -> Engine:

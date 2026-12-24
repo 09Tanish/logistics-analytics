@@ -35,6 +35,18 @@ WAREHOUSE_TABLES: tuple[str, ...] = (
     "fact_payments",
     "fact_reviews",
 )
+KPI_VIEWS: tuple[str, ...] = (
+    "kpi_overview",
+    "kpi_by_month",
+    "kpi_by_customer_state",
+    "kpi_delivery_stages_by_month",
+    "kpi_by_route",
+    "kpi_by_seller",
+    "kpi_by_category",
+    "kpi_by_delivery_result",
+    "kpi_by_payment_type",
+    "kpi_by_order_status",
+)
 
 
 class WarehouseError(RuntimeError):

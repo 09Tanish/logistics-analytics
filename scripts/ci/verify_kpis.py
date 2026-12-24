@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import difflib
 import os
-import re
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -25,13 +24,12 @@ from sqlalchemy.exc import DBAPIError
 
 from olist_analytics.admin import TEST_PREFIX
 from olist_analytics.config import ConfigError, DatabaseSettings, load_settings
-from olist_analytics.db import error_code, make_engine, quote_identifier
+from olist_analytics.db import is_not_found, make_engine, quote_identifier
+from olist_analytics.kpi_export import LOAD_SAMPLE
+from olist_analytics.warehouse import KPI_VIEWS
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "docs" / "reports" / "kpi_report_synthetic.md"
-VIEW_SQL = ROOT / "sql" / "warehouse" / "04_kpi_views.sql"
-LOAD_SAMPLE = "Load the sample: olist-pipeline run --sample --schema-prefix olist_test"
-NOT_LOADED = frozenset({1049, 1146})  # unknown database, no such table
 HEADER = """\
 # KPI report
 
@@ -45,11 +43,6 @@ HEADER = """\
 
 class KpiError(RuntimeError):
     """Raised when the KPI views cannot be reported safely."""
-
-
-def kpi_views() -> list[str]:
-    """Names of the KPI views, in the order of the SQL script."""
-    return re.findall(r"VIEW \{\{warehouse\}\}\.(kpi_\w+) AS", VIEW_SQL.read_text("utf-8"))
 
 
 def _table(columns: list[str], rows: list[list[str]]) -> list[str]:
@@ -68,7 +61,7 @@ def render(conn: Connection, db: DatabaseSettings) -> str:
     if not synthetic:
         raise KpiError(f"{db.staging_schema} does not hold the synthetic sample. {LOAD_SAMPLE}")
     lines = [HEADER]
-    for view in kpi_views():
+    for view in KPI_VIEWS:
         result = conn.execute(
             text(f"SELECT * FROM {quote_identifier(db.warehouse_schema)}.{view}")  # noqa: S608
         )
@@ -99,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"verify_kpis: {exc}", file=sys.stderr)
         return 2
     except DBAPIError as exc:
-        hint = f" {LOAD_SAMPLE}" if error_code(exc) in NOT_LOADED else ""
+        hint = f" {LOAD_SAMPLE}" if is_not_found(exc) else ""
         print(f"verify_kpis: database error: {exc.orig}{hint}", file=sys.stderr)
         return 2
     if args.write:
@@ -115,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(list(diff)[:40]), file=sys.stderr)
         return 1
     line = (
-        f"{args.label}: {len(kpi_views())} KPI views, identical to the committed report "
+        f"{args.label}: {len(KPI_VIEWS)} KPI views, identical to the committed report "
         "(synthetic data)"
     )
     print(line)

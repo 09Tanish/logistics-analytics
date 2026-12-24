@@ -16,15 +16,16 @@ Blocked:
   first line is the header of a source file, unless it is the committed
   synthetic sample in ``data/sample`` with its exact SHA-256 fingerprint;
   archives, Power BI ``.pbix``, database files and SQL dumps;
-* **real-data reports**: profiling, data-quality and KPI reports anywhere except
+* **real-data reports**: profiling, data-quality and KPI reports, and the data
+  file of the dashboard, anywhere except
   ``docs/reports/*_synthetic.{md,json}``, and there only when the content is
   labelled SYNTHETIC;
 * **credentials**: ``.env`` files (except ``.env.example``), key files,
   private keys, non-placeholder ``OLIST_DB_*PASSWORD=`` or ``IDENTIFIED BY``
   values, passwords in database URLs, and the actual password values of the
   local ``.env``;
-* **local artefacts**: virtual environments, caches, coverage files, logs,
-  ``reports/`` and the local data folders;
+* **local artefacts**: virtual environments, caches, coverage files, logs, the
+  built dashboard (``site/``), ``reports/`` and the local data folders;
 * files larger than 5 MB.
 
 Findings never print a secret value. Exit code 0: clean, 1: blocked,
@@ -71,6 +72,7 @@ ARTEFACT_DIRS = frozenset(
     {
         ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache",
         ".ruff_cache", "htmlcov", ".ipynb_checkpoints", ".eggs", "build", "dist",
+        "site",
     }
 )  # fmt: skip
 LOCAL_DATA_DIRS = ("data/raw/", "data/processed/", "data/exports/", "logs/", "reports/")
@@ -164,7 +166,11 @@ def _report_label(path: PurePosixPath, content: bytes) -> str | None:
             data = json.loads(content)
         except ValueError:
             return None
-        if isinstance(data, dict) and "dataset" in data and ("summary" in data or "tables" in data):
+        if (
+            isinstance(data, dict)
+            and "dataset" in data
+            and {"summary", "tables", "kpis"} & set(data)
+        ):
             label = str(data["dataset"])
             if data.get("is_synthetic") is False:
                 return f"{label} (is_synthetic false)"

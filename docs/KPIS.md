@@ -1,8 +1,8 @@
 # KPI views
 
 `olist-pipeline warehouse` ends by creating ten KPI views in the warehouse
-schema (`sql/warehouse/04_kpi_views.sql`). Dashboards and reports read these
-views, so that every KPI has one definition.
+schema (`sql/warehouse/04_kpi_views.sql`). The [dashboard](DASHBOARD.md) and
+reports read these views, so that every KPI has one definition.
 
 [`reports/kpi_report_synthetic.md`](reports/kpi_report_synthetic.md) shows all of
 them for the **synthetic** sample. Those numbers are random test data and say
@@ -110,3 +110,7 @@ test and this page. Then load the sample and update the report:
 olist-pipeline run --sample --schema-prefix olist_test
 python scripts/ci/verify_kpis.py --write
 ```
+
+A new column also needs a heading in `dashboard/app.js`. A new view needs an entry
+in `KPI_VIEWS` (`warehouse.py`) and a table on the [dashboard](DASHBOARD.md). CI
+fails until the page shows them.

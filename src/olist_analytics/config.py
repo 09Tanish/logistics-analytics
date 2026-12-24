@@ -203,6 +203,15 @@ def _parse_port(value: str) -> int:
         raise ConfigError(f"OLIST_DB_PORT={value!r} is not an integer.") from None
 
 
+def env_values(env_file: Path, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Values of ``env_file``, if it exists, overlaid with the environment.
+
+    Unlike ``load_dotenv``, this never mutates ``os.environ``.
+    """
+    file_values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
+    return {**file_values, **(os.environ if environ is None else environ)}
+
+
 def load_settings(
     env_file: Path | None = None,
     environ: Mapping[str, str] | None = None,
@@ -214,13 +223,9 @@ def load_settings(
         env_file: Explicit ``.env`` path. Defaults to ``<project_root>/.env``.
         environ: Environment mapping; defaults to ``os.environ``. Mainly for tests.
         project_root: Explicit project root; defaults to :func:`find_project_root`.
-
-    Unlike ``load_dotenv``, this never mutates ``os.environ``.
     """
     root = (project_root or find_project_root()).resolve()
-    env_path = env_file if env_file is not None else root / ".env"
-    file_values = {k: v for k, v in dotenv_values(env_path).items() if v is not None}
-    values: dict[str, str] = {**file_values, **(os.environ if environ is None else environ)}
+    values = env_values(env_file if env_file is not None else root / ".env", environ)
 
     def get(key: str, default: str) -> str:
         return values.get(key, default).strip()

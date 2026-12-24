@@ -97,7 +97,9 @@ olist-pipeline <command> [--source DIR | --sample] [--schema-prefix P]
 Exit codes: `0` success, `1` error, `2` configuration/usage error, `3` data
 quality failed (an error-level check found violations).
 
-`olist-profile [DIR] [--output DIR]` is a stand-alone profiling command.
+`olist-profile [DIR] [--output DIR]` is a stand-alone profiling command, and
+`olist-dashboard [--output DIR]` builds the [web page](DASHBOARD.md) with the KPIs
+of the synthetic sample.
 
 ## Step A: profiling
 
@@ -165,8 +167,8 @@ Three MySQL accounts with separate duties:
 | Account | Template | Used by | Raw schema | Staging / warehouse |
 |---|---|---|---|---|
 | `olist_admin` | `config/mysql/create_admin_user.example.sql` | `olist-admin migrate` (schema set-up and migrations) | full table-level DDL and DML | full |
-| `olist_app` | `config/mysql/create_app_user.example.sql` | `olist-pipeline`, tests | **SELECT, INSERT only** | full (rebuilt every run) |
-| `olist_bi` (optional) | `config/mysql/create_bi_user.example.sql` | dashboards and reports | none | staging none, warehouse **SELECT only** |
+| `olist_app` | `config/mysql/create_app_user.example.sql` | `olist-pipeline`, tests; `olist-dashboard` for the check results | **SELECT, INSERT only** | full (rebuilt every run) |
+| `olist_bi` (optional) | `config/mysql/create_bi_user.example.sql` | dashboards and reports; `olist-dashboard` for the KPIs | none | staging none, warehouse **SELECT only** |
 
 - The pipeline user can **never UPDATE, DELETE, TRUNCATE, ALTER or DROP** raw
   source records or the raw load log. It can only append new loads, reject
