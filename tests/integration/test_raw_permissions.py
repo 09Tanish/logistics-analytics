@@ -5,10 +5,15 @@ are limited to privilege lookups and probes that cannot change data even if
 they were (wrongly) allowed: ``UPDATE / DELETE ... WHERE 1 = 0`` inside a
 transaction that is rolled back. Destructive attempts (real UPDATE, DELETE,
 TRUNCATE, ALTER) are made only in the disposable ``olist_test_raw`` schema.
+
+The one exception needs an explicit ``OLIST_DISPOSABLE_DB=1`` (set by CI, never
+on a developer's machine): it attempts every destructive statement against a
+throwaway server's ``olist_raw``, which has the production grants.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -19,7 +24,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 
 from olist_analytics.admin import AdminError, admin_settings, check_raw_permissions
 from olist_analytics.config import LAYERS, Settings, load_settings
-from olist_analytics.db import make_engine, quote_identifier
+from olist_analytics.db import is_access_denied, make_engine, quote_identifier
 from olist_analytics.ddl import RAW_COLLATION, all_raw_table_ddl
 from olist_analytics.ingestion import (
     IngestionError,
@@ -27,11 +32,11 @@ from olist_analytics.ingestion import (
     init_raw_layer,
     migrate_raw_layer,
 )
+from olist_analytics.schemas import ALL_TABLES
 
 pytestmark = pytest.mark.integration
 
 TEST_PREFIX = "olist_test"
-DENIED = {1142, 1143, 1044}
 
 
 @pytest.fixture(scope="module")
@@ -98,14 +103,19 @@ def _reset_test_schemas(engine: Engine, settings: Settings) -> None:
         conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
 
 
-def _error_code(exc: DBAPIError) -> int | None:
-    return exc.orig.args[0] if exc.orig is not None and exc.orig.args else None
-
-
 def _assert_denied(engine: Engine, statement: str) -> None:
     with pytest.raises(DBAPIError) as info, engine.begin() as conn:
         conn.execute(text(statement))
-    assert _error_code(info.value) in DENIED, info.value
+    assert is_access_denied(info.value), f"{statement}: {info.value}"
+
+
+def _contents(engine: Engine, *tables: str) -> list[list[str]]:
+    """Every row of every table, in a stable order (CHECKSUM TABLE is MySQL-only)."""
+    with engine.connect() as conn:
+        return [
+            sorted(repr(tuple(row)) for row in conn.execute(text(f"SELECT * FROM {table}")))
+            for table in tables
+        ]
 
 
 # --------------------------------------------------------------------- real raw
@@ -127,16 +137,21 @@ def test_real_raw_update_and_delete_are_denied(
     _real_raw_ready(real_engine, real_settings)
     raw = quote_identifier(real_settings.db.raw_schema)
     with real_engine.connect() as conn:
-        tables = list(
-            conn.execute(
-                text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"),
+        # One existing column per table: TiDB resolves names before privileges.
+        columns = {
+            str(table): quote_identifier(str(column))
+            for table, column in conn.execute(
+                text(
+                    "SELECT table_name, MIN(column_name) FROM information_schema.columns "
+                    "WHERE table_schema = :s GROUP BY table_name"
+                ),
                 {"s": real_settings.db.raw_schema},
-            ).scalars()
-        )
-    assert "etl_load_log" in tables
-    for table in tables:
+            )
+        }
+    assert {"etl_load_log", "etl_load_rejects"} | {t.name for t in ALL_TABLES} <= set(columns)
+    for table, column in columns.items():
         target = f"{raw}.{quote_identifier(table)}"
-        _assert_denied(real_engine, f"UPDATE {target} SET _load_id = _load_id WHERE 1 = 0")
+        _assert_denied(real_engine, f"UPDATE {target} SET {column} = {column} WHERE 1 = 0")
         _assert_denied(real_engine, f"DELETE FROM {target} WHERE 1 = 0")
 
 
@@ -144,6 +159,58 @@ def test_init_on_ready_real_raw_runs_no_ddl(real_engine: Engine, real_settings: 
     """The pipeline user can still start the pipeline on the real raw layer."""
     _real_raw_ready(real_engine, real_settings)
     init_raw_layer(real_engine, real_settings.db, real_settings.project_root)
+
+
+def test_production_grants_block_every_destructive_statement(
+    real_engine: Engine, real_settings: Settings
+) -> None:
+    """Really attempts to change stored rows, so it only runs on a throwaway server."""
+    if os.environ.get("OLIST_DISPOSABLE_DB") != "1":
+        pytest.skip("OLIST_DISPOSABLE_DB is not 1: never attempted on a server with real data.")
+    assert real_settings.db.host in {"127.0.0.1", "localhost", "::1"}
+    raw = quote_identifier(real_settings.db.raw_schema)
+    log_table, sellers = f"{raw}.etl_load_log", f"{raw}.sellers"
+    with real_engine.begin() as conn:
+        real_loads = conn.execute(text(f"SELECT COUNT(*) FROM {log_table} WHERE is_synthetic = 0"))
+        assert real_loads.scalar_one() == 0, "olist_raw holds real data; refusing to continue"
+        load_id = conn.execute(
+            text(
+                f"INSERT INTO {log_table} (table_name, file_name, file_sha256, file_size_bytes, "
+                "is_synthetic, rows_read, rows_loaded, rows_rejected, status, message, "
+                "started_at_utc, finished_at_utc) VALUES ('sellers', 'SYNTHETIC.csv', "
+                f"'{'0' * 64}', 1, 1, 1, 1, 0, 'succeeded', 'SYNTHETIC permission test', "
+                "UTC_TIMESTAMP(), UTC_TIMESTAMP())"
+            )
+        ).lastrowid
+        row = f"('SYNTHETIC', '01001', 'sao paulo', 'SP', {load_id}, 1)"
+        columns = (
+            "(seller_id, seller_zip_code_prefix, seller_city, seller_state, "
+            "_load_id, _record_number)"
+        )
+        conn.execute(text(f"INSERT INTO {sellers} {columns} VALUES {row}"))
+
+    before = _contents(real_engine, log_table, sellers)
+    assert all(before)
+    for statement in (
+        f"UPDATE {sellers} SET seller_city = 'changed'",
+        f"UPDATE {log_table} SET status = 'failed'",
+        f"DELETE FROM {sellers}",
+        f"DELETE FROM {log_table}",
+        f"REPLACE INTO {sellers} {columns} VALUES {row}",
+        f"INSERT INTO {sellers} {columns} VALUES {row} "
+        "ON DUPLICATE KEY UPDATE seller_city = 'changed'",
+        f"TRUNCATE TABLE {sellers}",
+        f"DROP TABLE {sellers}",
+        f"ALTER TABLE {sellers} DROP COLUMN seller_city",
+        f"RENAME TABLE {sellers} TO {raw}.sellers_moved",
+        f"CREATE INDEX ix_city ON {sellers} (seller_city)",
+        f"CREATE TABLE {raw}.extra (id INT)",
+        f"CREATE VIEW {raw}.extra AS SELECT 1 AS one",
+        f"DROP DATABASE {raw}",
+        f"GRANT UPDATE ON {raw}.* TO CURRENT_USER()",
+    ):
+        _assert_denied(real_engine, statement)
+    assert _contents(real_engine, log_table, sellers) == before
 
 
 # --------------------------------------------------------------------- test raw
@@ -161,8 +228,8 @@ def test_ingestion_works_insert_only_but_raw_rows_cannot_change(
     assert all(r.status == "skipped" for r in again)
 
     raw = quote_identifier(test_settings.db.raw_schema)
-    with test_engine.connect() as conn:
-        before = conn.execute(text(f"CHECKSUM TABLE {raw}.sellers, {raw}.etl_load_log")).all()
+    before = _contents(test_engine, f"{raw}.sellers", f"{raw}.etl_load_log")
+    assert [len(rows) for rows in before] == [25, 2 * len(ALL_TABLES)]
 
     _assert_denied(test_engine, f"UPDATE {raw}.sellers SET seller_city = 'changed'")
     _assert_denied(test_engine, f"DELETE FROM {raw}.sellers")
@@ -171,9 +238,7 @@ def test_ingestion_works_insert_only_but_raw_rows_cannot_change(
     _assert_denied(test_engine, f"ALTER TABLE {raw}.sellers ADD COLUMN extra INT")
     _assert_denied(test_engine, f"CREATE INDEX ix_city ON {raw}.sellers (seller_city)")
 
-    with test_engine.connect() as conn:
-        after = conn.execute(text(f"CHECKSUM TABLE {raw}.sellers, {raw}.etl_load_log")).all()
-    assert before == after
+    assert _contents(test_engine, f"{raw}.sellers", f"{raw}.etl_load_log") == before
     report = check_raw_permissions(test_engine, test_settings.db, test_schema=True)
     assert report.ok, report
 

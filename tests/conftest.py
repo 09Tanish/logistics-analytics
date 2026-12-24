@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import io
+import os
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,27 @@ from olist_analytics.schemas import ALL_TABLES, SOURCE_ENCODING
 from olist_analytics.synthetic import SampleFile, render_sample
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """With ``OLIST_REQUIRE_DB_TESTS=1`` (CI), a skipped database test is a failure.
+
+    Integration tests skip when no server is configured, which is right on a
+    developer's machine but would let CI pass without testing anything.
+    """
+    report = yield
+    if (
+        report.skipped
+        and os.environ.get("OLIST_REQUIRE_DB_TESTS") == "1"
+        and item.get_closest_marker("integration")
+        and not item.get_closest_marker("real_data")
+    ):
+        report.outcome = "failed"
+        report.longrepr = f"Skipped although OLIST_REQUIRE_DB_TESTS=1: {report.longrepr}"
+    return report
 
 
 @pytest.fixture(scope="session")

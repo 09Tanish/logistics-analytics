@@ -1,5 +1,5 @@
 # Runtime dependencies (mirror of [project.dependencies] in pyproject.toml).
-# Preferred install:  pip install -e ".[dev]"
+# Exact versions and hashes: requirements.lock (see requirements.in).
 pandas>=2.2,<4
 numpy>=1.26,<3
 SQLAlchemy>=2.0,<3

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.exc import DBAPIError
 
 from olist_analytics.config import DatabaseSettings, Layer, Settings, validate_identifier
 
@@ -16,6 +17,20 @@ from olist_analytics.config import DatabaseSettings, Layer, Settings, validate_i
 INSERT_BATCH_SIZE = 5_000
 
 _PLACEHOLDER_RE = re.compile(r"\{\{(raw|staging|warehouse)\}\}")
+
+# Errors that mean "this account may not do that": schema, table and column
+# access denied (MySQL and TiDB), and TiDB's own "privilege check fail" (8121).
+ACCESS_DENIED_CODES = frozenset({1044, 1142, 1143, 8121})
+
+
+def error_code(exc: DBAPIError) -> int | None:
+    """The server's error number behind a SQLAlchemy exception, if there is one."""
+    return exc.orig.args[0] if exc.orig is not None and exc.orig.args else None
+
+
+def is_access_denied(exc: DBAPIError) -> bool:
+    """True if the server refused the statement for lack of privileges."""
+    return error_code(exc) in ACCESS_DENIED_CODES
 
 
 def make_engine(settings: Settings, layer: Layer | None = None, echo: bool = False) -> Engine:

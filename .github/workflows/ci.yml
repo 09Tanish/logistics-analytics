@@ -1,0 +1,158 @@
+# Continuous integration. SYNTHETIC data only (data/sample, committed).
+#
+# Uses no secrets and no cloud services: every database is a throwaway
+# container on the runner, with passwords generated during the job.
+name: CI
+
+on:
+  push:
+    branches: ["feature/phase-1-foundation", "cloud/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  static:
+    name: Lint, types and repository guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+          python -m pip check
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - name: No original data, credentials or local artefacts in the tree
+        run: olist-check-repo --all
+
+  unit:
+    name: Unit tests (Linux, Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+      - run: python -m pytest -m "not integration and not real_data"
+
+  windows:
+    # A GitHub-hosted runner: useful evidence, but not a test of any real PC.
+    name: Set-up script and unit tests (Windows, Python 3.11)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Run scripts\windows\setup_dev.ps1 with Windows PowerShell 5.1
+        shell: cmd
+        run: powershell -ExecutionPolicy Bypass -File scripts\windows\setup_dev.ps1
+      - name: Unit tests
+        shell: cmd
+        run: .venv\Scripts\python.exe -m pytest -m "not integration and not real_data"
+
+  database:
+    name: Database tests (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: MySQL 8.0
+            image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+            port: 3306
+          - engine: MySQL 8.4
+            image: mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+            port: 3306
+          - engine: TiDB 7.5
+            image: pingcap/tidb:v7.5.8@sha256:e0e06d0ba946966eedfaf704b1cb56cf12767c41e8894592f2a53bc5e1eb28f4
+            port: 4000
+          - engine: TiDB 8.5
+            image: pingcap/tidb:v8.5.8@sha256:df168c764bf2dfdb166dc37a5c3b0e210d29d5f3ab2d33317fd0fdf7b32037f5
+            port: 4000
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          # Empty root password on a throwaway server that only the runner can
+          # reach. TiDB starts that way by itself and ignores this variable.
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 127.0.0.1:3306:${{ matrix.port }}
+    env:
+      OLIST_DISPOSABLE_DB: "1" # allows provisioning and the destructive permission test
+      OLIST_REQUIRE_DB_TESTS: "1" # a skipped database test fails the job
+      OLIST_RAW_DATA_DIR: /nonexistent # original data must never be needed here
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+      - name: Create schemas and accounts from the project's own templates
+        run: python scripts/ci/provision_database.py --port 3306
+      - name: Create the raw tables as the administrator
+        run: |
+          olist-admin migrate
+          olist-admin migrate --schema-prefix olist_test
+      - name: Verify that raw data is insert-only
+        run: |
+          olist-admin check-permissions
+          olist-admin check-permissions --schema-prefix olist_test
+      - name: Run the pipeline on synthetic data
+        run: olist-pipeline run --sample --schema-prefix olist_test --reports ci-reports
+      - name: Verify all 156 data-quality checks
+        run: python scripts/ci/verify_quality_report.py ci-reports --label "${{ matrix.engine }}"
+      - name: Integration tests
+        run: python -m pytest -m "integration and not real_data"
+
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [static, unit, windows, database]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          SUCCEEDED: ${{ needs.static.result == 'success' && needs.unit.result == 'success' && needs.windows.result == 'success' && needs.database.result == 'success' }}
+        run: test "$SUCCEEDED" = "true"

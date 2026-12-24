@@ -7,20 +7,22 @@ recomputed independently from the raw layer with SQL.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from olist_analytics.cleaning import duplicate_row_hash
 from olist_analytics.config import LAYERS, Settings, load_settings
-from olist_analytics.db import make_engine, quote_identifier
+from olist_analytics.db import error_code, make_engine, quote_identifier
 from olist_analytics.ingestion import ingest_directory, init_raw_layer, latest_successful_loads
+from olist_analytics.quality import run_check, staging_checks
 from olist_analytics.schemas import ALL_TABLES
-from olist_analytics.staging import init_staging_audit, run_staging
+from olist_analytics.staging import ignored_checks, init_staging_audit, run_staging
 
 pytestmark = pytest.mark.integration
 
@@ -227,6 +229,81 @@ def test_python_and_sql_row_hashes_agree_for_every_raw_record(
     assert rows
     for row in rows:
         assert duplicate_row_hash([str(v) for v in row[1:]]) == row[0]
+
+
+@pytest.mark.parametrize("copies", [1, 3, 1500])
+def test_duplicate_check_finds_a_removed_copy_that_is_still_staged(
+    staged: Engine, settings: Settings, copies: int
+) -> None:
+    """Only the LAST removed copy is staged: every array element must be inspected,
+
+    also beyond the servers' default limit of 1000 recursion steps.
+    """
+    _, stg = _names(settings)
+    check = next(
+        c
+        for c in staging_checks()
+        if c.check_id == "staging.geolocation.duplicate_groups_consistent"
+    )
+    with staged.connect() as conn:
+        assert run_check(conn, check, settings.db).violations == 0
+        survivor, still_staged = conn.execute(
+            text(
+                f"SELECT g._record_number FROM {stg}.geolocation AS g WHERE NOT EXISTS (SELECT 1 "
+                f"FROM {stg}.duplicate_groups AS d WHERE d.table_name = 'geolocation' "
+                "AND d.survivor_record_number = g._record_number) ORDER BY 1 LIMIT 2"
+            )
+        ).scalars()
+        numbers = [*range(90_000_001, 90_000_000 + copies), still_staged]
+        assert len(numbers) == copies
+        conn.execute(
+            text(
+                f"INSERT INTO {stg}.duplicate_groups (run_id, table_name, raw_load_id, "
+                "source_file, row_hash, copies_in_source, copies_removed, survivor_record_number, "
+                "removed_record_numbers) VALUES (1, 'geolocation', 1, 'SYNTHETIC', :h, :c + 1, "
+                ":c, :s, :n)"
+            ),
+            {"h": "f" * 64, "c": copies, "s": survivor, "n": json.dumps(numbers)},
+        )
+        result = run_check(conn, check, settings.db)
+        conn.rollback()
+    assert (result.violations, result.status) == (1, "failed")
+
+
+# One statement per CHECK constraint in sql/staging/01_staging_tables.sql that breaks it.
+CHECK_VIOLATIONS = {
+    "ck_geolocation_zip": "geolocation SET geolocation_zip_code_prefix = '12a45'",
+    "ck_geolocation_lat": "geolocation SET geolocation_lat = 90.5",
+    "ck_geolocation_lng": "geolocation SET geolocation_lng = -180.5",
+    "ck_customers_zip": "customers SET customer_zip_code_prefix = '1234'",
+    "ck_sellers_zip": "sellers SET seller_zip_code_prefix = 'ABCDE'",
+    "ck_order_items_price": "order_items SET price = -0.01",
+    "ck_order_items_freight": "order_items SET freight_value = -0.01",
+    "ck_order_payments_value": "order_payments SET payment_value = -0.01",
+    "ck_order_reviews_score": "order_reviews SET review_score = 6",
+    "ck_record_issues_origin": "record_issues SET source_table = 'elsewhere', "
+    "record_origin = 'source'",
+    "ck_duplicate_groups_copies": "duplicate_groups SET copies_in_source = copies_removed",
+}
+
+
+def test_every_declared_check_constraint_exists(staged: Engine, settings: Settings) -> None:
+    ddl = settings.project_root / "sql" / "staging" / "01_staging_tables.sql"
+    declared = re.findall(r"CONSTRAINT (\w+) CHECK", ddl.read_text(encoding="utf-8"))
+    assert sorted(declared) == sorted(CHECK_VIOLATIONS)
+    with staged.connect() as conn:
+        ignored = ignored_checks(conn, settings.db, ddl)
+    assert ignored == [], "on TiDB, set tidb_enable_check_constraint = ON"
+
+
+@pytest.mark.parametrize("name", CHECK_VIOLATIONS)
+def test_check_constraint_is_enforced(staged: Engine, settings: Settings, name: str) -> None:
+    _, stg = _names(settings)
+    with staged.connect() as conn:
+        with pytest.raises(DBAPIError, match=name) as info:
+            conn.execute(text(f"UPDATE {stg}.{CHECK_VIOLATIONS[name]}"))
+        conn.rollback()
+    assert error_code(info.value) == 3819  # check constraint violated
 
 
 def test_staging_run_replaces_legacy_record_issues_table(

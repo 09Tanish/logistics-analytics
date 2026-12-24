@@ -578,11 +578,18 @@ def staging_checks() -> list[Check]:
                 severity="error",
             )
         )
+        # Unrolls each JSON array with a recursive CTE (one row per array element),
+        # because TiDB has no JSON_TABLE. The hint lifts the default limit of 1000
+        # recursion steps, so groups of any size are checked completely.
         removed = (
-            "SELECT COUNT(*) FROM {{staging}}.duplicate_groups AS d, "
-            "JSON_TABLE(d.removed_record_numbers, '$[*]' COLUMNS (n INT UNSIGNED PATH '$')) AS j "
-            f"JOIN {_t('staging', table.name)} AS s ON s._record_number = j.n "
-            f"WHERE d.table_name = '{table.name}'"
+            "SELECT COUNT(*) FROM (WITH RECURSIVE copies AS ("
+            "SELECT group_id, 0 AS i, JSON_LENGTH(removed_record_numbers) AS n "
+            f"FROM {{{{staging}}}}.duplicate_groups WHERE table_name = '{table.name}' "
+            "UNION ALL SELECT group_id, i + 1, n FROM copies WHERE i + 1 < n) "
+            "SELECT group_id, i FROM copies) AS c "
+            "JOIN {{staging}}.duplicate_groups AS d ON d.group_id = c.group_id "
+            f"JOIN {_t('staging', table.name)} AS s ON s._record_number = "
+            "CAST(JSON_EXTRACT(d.removed_record_numbers, CONCAT('$[', c.i, ']')) AS UNSIGNED)"
         )
         survivor_missing = (
             "SELECT COUNT(*) FROM {{staging}}.duplicate_groups AS d "
@@ -600,7 +607,8 @@ def staging_checks() -> list[Check]:
                 "duplicate_audit",
                 f"duplicate groups of {table.name} whose survivor is neither staged nor "
                 "quarantined, plus removed copies that are still staged",
-                f"SELECT ({survivor_missing}) + ({removed})",
+                "SELECT /*+ SET_VAR(cte_max_recursion_depth = 4294967295) */ "
+                f"({survivor_missing}) + ({removed})",
                 severity="error",
             )
         )

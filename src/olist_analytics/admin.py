@@ -29,7 +29,8 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from olist_analytics.config import ConfigError, DatabaseSettings, Settings, load_settings
-from olist_analytics.db import make_engine, quote_identifier
+from olist_analytics.db import is_access_denied, make_engine, quote_identifier
+from olist_analytics.grants import ALL_PRIVILEGES, GrantError, SchemaRights, rights_on_schema
 from olist_analytics.ingestion import migrate_raw_layer, raw_layer_status
 from olist_analytics.logging_utils import configure_logging, get_logger
 
@@ -43,7 +44,11 @@ RAW_REQUIRED = frozenset({"SELECT", "INSERT"})
 # Extra privileges tolerated on the disposable TEST raw schema only, so tests
 # can create and reset their tables. Data stays insert-only there as well.
 TEST_RAW_EXTRA = frozenset({"CREATE", "DROP", "REFERENCES"})
-# Privileges that can change or remove stored rows or table definitions.
+# Privileges that only show metadata. Anything else beyond the sets above is
+# reported as forbidden, including privileges this code has never heard of.
+TOLERATED = frozenset({"SHOW VIEW", "SHOW DATABASES", "PROCESS"})
+# Privileges that can change or remove stored rows or table definitions
+# (what ALL PRIVILEGES stands for in a report).
 MUTATING = frozenset(
     {
         "UPDATE",
@@ -123,32 +128,26 @@ class PermissionReport:
         )
 
 
-def _privileges(conn: Connection, schema: str) -> frozenset[str]:
-    """Privileges of the CURRENT user that apply to ``schema`` (global + schema + table)."""
-    grantee = conn.execute(text("SELECT CURRENT_USER()")).scalar_one()
-    user, _, host = str(grantee).rpartition("@")
-    quoted = f"'{user}'@'{host}'"
-    params = {"g": quoted, "s": schema}
-    found: set[str] = set()
-    for query in (
-        "SELECT privilege_type FROM information_schema.user_privileges WHERE grantee = :g",
-        "SELECT privilege_type FROM information_schema.schema_privileges "
-        "WHERE grantee = :g AND table_schema = :s",
-        "SELECT privilege_type FROM information_schema.table_privileges "
-        "WHERE grantee = :g AND table_schema = :s",
-    ):
-        found.update(str(p).upper() for p in conn.execute(text(query), params).scalars())
-    found.discard("USAGE")
-    return frozenset(found)
+def _raw_rights(conn: Connection, schema: str) -> SchemaRights:
+    """Rights of the CURRENT user on ``schema`` from grants at every level."""
+    rights = rights_on_schema(
+        [str(line) for line in conn.execute(text("SHOW GRANTS")).scalars()], schema
+    )
+
+    def expand(names: frozenset[str]) -> frozenset[str]:
+        if ALL_PRIVILEGES in names:
+            return (names - {ALL_PRIVILEGES}) | RAW_REQUIRED | MUTATING
+        return names
+
+    return SchemaRights(expand(rights.granted), expand(rights.schema_wide))
 
 
 def _denied(conn: Connection, statement: str) -> bool:
-    """Run a statement that changes nothing even if allowed; True if MySQL denies it."""
+    """Run a statement that changes nothing even if allowed; True if the server denies it."""
     try:
         conn.execute(text(statement))
     except DBAPIError as exc:
-        code = exc.orig.args[0] if exc.orig is not None and exc.orig.args else None
-        if code in (1142, 1143, 1044):
+        if is_access_denied(exc):
             return True
         raise
     return False
@@ -164,7 +163,7 @@ def check_raw_permissions(
     """
     log_table = f"{quote_identifier(db.raw_schema)}.{quote_identifier('etl_load_log')}"
     with engine.connect() as conn:
-        granted = _privileges(conn, db.raw_schema)
+        rights = _raw_rights(conn, db.raw_schema)
         conn.rollback()
         tx = conn.begin()
         try:
@@ -178,9 +177,9 @@ def check_raw_permissions(
     allowed = RAW_REQUIRED | (TEST_RAW_EXTRA if test_schema else frozenset())
     return PermissionReport(
         schema=db.raw_schema,
-        granted=granted,
-        forbidden_granted=frozenset((granted & MUTATING) - allowed),
-        missing_required=frozenset(RAW_REQUIRED - granted),
+        granted=rights.granted,
+        forbidden_granted=frozenset(rights.granted - allowed - TOLERATED),
+        missing_required=frozenset(RAW_REQUIRED - rights.schema_wide),
         update_denied=update_denied,
         delete_denied=delete_denied,
     )
@@ -244,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "migrate":
             return _migrate(settings)
         return _check(settings, test_schema=args.schema_prefix == TEST_PREFIX)
-    except (AdminError, ConfigError) as exc:
+    except (AdminError, ConfigError, GrantError) as exc:
         print(f"olist-admin: {exc}", file=sys.stderr)
         return 2
     except DBAPIError as exc:

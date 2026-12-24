@@ -1,0 +1,7 @@
+# Input for requirements.lock: everything needed to build, run and test the project.
+# After changing dependencies here, in requirements*.txt or in pyproject.toml, run:
+#   uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.lock
+-r requirements-dev.txt
+# Build backend (see [build-system] in pyproject.toml).
+setuptools>=77
+wheel

@@ -8,7 +8,8 @@
 
     It:
       1. Creates .venv with the Python launcher (py -3.11 or newer).
-      2. Installs the project with development tools (editable).
+      2. Installs the exact dependency versions from requirements.lock, then
+         the project itself (editable).
       3. Creates .env from .env.example if it does not exist yet.
       4. Prints the effective configuration (the password is masked).
 
@@ -33,7 +34,10 @@ if (-not (Test-Path ".venv")) {
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 & $Python -m pip install --upgrade pip
-& $Python -m pip install -e ".[dev]"
+& $Python -m pip install --require-hashes -r requirements.lock
+if ($LASTEXITCODE -ne 0) { throw "Installing the locked dependencies failed (see above)." }
+& $Python -m pip install --no-deps --no-build-isolation -e .
+if ($LASTEXITCODE -ne 0) { throw "Installing the project failed (see above)." }
 
 # Pre-commit guard: refuses commits containing original data, real-data
 # reports, credentials or local artefacts (see README.md).

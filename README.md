@@ -6,7 +6,7 @@ It covers:
 
 - **Python ETL**: profile, validate, load and clean the nine source CSVs.
 - **MySQL 8 warehouse**: raw, staging and warehouse layers, ending in a star schema.
-- **Data quality**: 135 automated checks with Markdown/JSON reports.
+- **Data quality**: 156 automated checks with Markdown/JSON reports.
 - **SQL analytics**: logistics and business KPIs exposed as views.
 - **Power BI**: dashboards on top of the warehouse views.
 
@@ -42,7 +42,8 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ## Repository layout
 
 ```
-├── config/mysql/          MySQL templates (least-privilege user, no secrets)
+├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB
+├── config/                account templates for MySQL and TiDB (no secrets)
 ├── data/
 │   ├── raw/               ORIGINAL Olist CSVs go here (git-ignored)
 │   ├── processed/         intermediate outputs (git-ignored)
@@ -54,6 +55,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ├── notebooks/             exploratory analysis (later phase)
 ├── powerbi/               Power BI templates and DAX docs (later phase)
 ├── scripts/
+│   ├── ci/                provision a throwaway test database, verify reports
 │   ├── cloud/             disposable Linux dev DB set-up
 │   └── windows/           PowerShell set-up for local development
 ├── sql/
@@ -129,12 +131,30 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install --require-hashes -r requirements.lock
+pip install --no-deps --no-build-isolation -e .
 git config core.hooksPath .githooks          # enable the pre-commit guard
 sudo bash scripts/cloud/setup_mysql_dev.sh   # optional disposable MySQL; writes .env
 pytest
 olist-pipeline run --sample --schema-prefix olist_test
 ```
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request, on **synthetic data
+only**. It uses no secrets and no cloud services:
+
+- ruff, strict mypy and the repository guard;
+- unit tests on Python 3.11, 3.12 and 3.13 (Linux), and on Windows after
+  running `scripts\windows\setup_dev.ps1`;
+- on MySQL 8.0, MySQL 8.4, TiDB 7.5 and TiDB 8.5: the account templates,
+  `olist-admin migrate`, the insert-only check, the full pipeline, all 156
+  data-quality checks (the report must be byte-identical to the committed
+  one) and the integration tests. A skipped database test fails the job.
+
+Dependencies are installed from `requirements.lock`, which pins every version
+and hash for Python 3.11 – 3.13 on Windows and Linux. The command to
+regenerate it is at the top of `requirements.in`.
 
 ## Everyday commands
 

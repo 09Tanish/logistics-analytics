@@ -33,7 +33,7 @@ MySQL 8. Related documents:
  olist_warehouse  star schema: dim_date, dim_customer, dim_seller, dim_product,
                   fact_orders, fact_order_items, fact_payments, fact_reviews
                 │
-                └─ quality.py: 135 checks on all three layers
+                └─ quality.py: 156 checks on all three layers
                                ─► reports/data_quality_report.md / .json
 ```
 
@@ -202,9 +202,11 @@ Two MySQL accounts with separate duties:
    olist-admin check-permissions
    olist-admin check-permissions --schema-prefix olist_test
    ```
-   It lists the pipeline user's rights on the raw schema, reports any right
-   that could change raw rows, and probes `UPDATE` and `DELETE` with
-   `WHERE 1 = 0` in a rolled-back transaction. Those probes cannot change data.
+   It reads `SHOW GRANTS` and reports every right on the raw schema beyond
+   SELECT and INSERT, including global, wildcard-schema, table and
+   single-column grants and roles that are not active. A grant it cannot
+   interpret is an error, never ignored. It then probes `UPDATE` and `DELETE`
+   with `WHERE 1 = 0` in a rolled-back transaction, which cannot change data.
 
 If the pipeline finds missing raw tables or a wrong collation, it stops with
 *"… needs an administrator … Run `olist-admin migrate`"* instead of changing
@@ -213,6 +215,25 @@ edit the DDL (`ddl.py`, `sql/raw/`), then run `olist-admin migrate`.
 
 On the cloud development database, `scripts/cloud/setup_mysql_dev.sh` does
 all four steps; it stores both generated passwords in the git-ignored `.env`.
+
+## TiDB
+
+The same code and SQL run on MySQL 8 and on TiDB; CI tests MySQL 8.0 and 8.4
+and TiDB 7.5 and 8.5 with synthetic data. TiDB Cloud itself has not been tested.
+What differs:
+
+| Topic | On TiDB |
+|---|---|
+| Pipeline account | Use `config/tidb/create_app_user.example.sql`: TiDB has no `REVOKE IF EXISTS`. It creates a new account only and stops if the account exists. |
+| Administrator account | `config/mysql/create_admin_user.example.sql` works; change `'localhost'` to the host you connect from. |
+| CHECK constraints | Ignored by default. An administrator enables them with `SET GLOBAL tidb_enable_check_constraint = ON` **before** the staging tables are built. Otherwise `olist-pipeline stage` logs a warning that names every ignored constraint. |
+| SQL to avoid | `JSON_TABLE`, the collation `utf8mb4_0900_as_cs`, `CHECKSUM TABLE`, and aggregates inside the recursive part of a CTE. |
+| Row counts (8.5) | An account can run `SELECT COUNT(*)` on tables it has no rights on. Column values stay protected. |
+
+`OLIST_DISPOSABLE_DB=1` tells `scripts/ci/provision_database.py` and one
+destructive permission test that the server is a throwaway. **Never set it on
+a machine whose database holds real data.** Both also refuse any server that
+is not local, or that already holds project tables or real loads.
 
 ## Step D: staging (cleaning)
 
@@ -226,7 +247,7 @@ ranges, non-negative amounts, review score 1–5) and indexes on join columns.
 
 ## Step E: data quality
 
-See [DATA_QUALITY.md](DATA_QUALITY.md). 135 checks run across the three
+See [DATA_QUALITY.md](DATA_QUALITY.md). 156 checks run across the three
 layers, covering not-null, uniqueness, referential integrity, accepted values,
 ranges, dates, duplicates, row-count reconciliation (raw → staging →
 warehouse) and sum reconciliation.

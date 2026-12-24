@@ -15,6 +15,7 @@ from olist_analytics.admin import (
     admin_settings,
 )
 from olist_analytics.config import Settings, load_settings
+from olist_analytics.db import split_sql_statements
 
 SECRET = "admin-" + "s3cret-value"  # built at runtime; not a real credential
 
@@ -62,6 +63,21 @@ def test_required_raw_rights_exclude_every_mutation() -> None:
     assert {"SELECT", "INSERT"} == RAW_REQUIRED
     assert {"UPDATE", "DELETE", "DROP", "ALTER"} <= MUTATING
     assert not RAW_REQUIRED & MUTATING
+
+
+def test_tidb_template_grants_exactly_what_the_mysql_template_grants() -> None:
+    config = Path(__file__).resolve().parents[1] / "config"
+    mysql, tidb = (
+        split_sql_statements((config / engine / "create_app_user.example.sql").read_text("utf-8"))
+        for engine in ("mysql", "tidb")
+    )
+    expected = [
+        s.replace("'localhost'", "'%'") for s in mysql if not s.startswith(("CREATE", "REVOKE"))
+    ]
+    assert len(expected) == 6
+    assert tidb[1:] == expected
+    # No IF NOT EXISTS: an existing account with broader rights must stop the script.
+    assert tidb[0] == "CREATE USER 'olist_app'@'%' IDENTIFIED BY '<STRONG_PASSWORD>'"
 
 
 def test_grant_templates_keep_real_raw_insert_only() -> None:
