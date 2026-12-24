@@ -107,11 +107,16 @@ line-ending = "lf"
 python_version = "3.11"
 strict = true
 mypy_path = "src"
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
 # pandas 3 ships without type information and pandas-stubs lags behind it.
 module = ["pandas", "pandas.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Used directly only by scripts/ci; the package goes through SQLAlchemy.
+module = ["pymysql", "pymysql.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

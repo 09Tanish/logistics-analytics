@@ -41,7 +41,7 @@ from sqlalchemy.exc import DBAPIError
 from olist_analytics.config import DatabaseSettings
 from olist_analytics.csv_reader import SourceFileRead, file_facts, read_source_file
 from olist_analytics.dataset_identity import DatasetIdentityError, identify_dataset
-from olist_analytics.db import bulk_insert, quote_identifier, run_sql_file
+from olist_analytics.db import bulk_insert, is_access_denied, quote_identifier, run_sql_file
 from olist_analytics.ddl import RAW_COLLATION, RAW_META_COLUMNS, all_raw_table_ddl
 from olist_analytics.logging_utils import get_logger
 from olist_analytics.schemas import ALL_TABLES, TableSchema
@@ -77,11 +77,6 @@ def _utcnow() -> datetime:
 def sql_dir(project_root: Path) -> Path:
     """Folder holding the project's SQL scripts."""
     return project_root / "sql"
-
-
-# MySQL "access denied" errors: command denied (table), access denied (schema),
-# column-level denied.
-_PRIVILEGE_ERRORS = frozenset({1044, 1142, 1143})
 
 
 def raw_layer_status(conn: Connection, db: DatabaseSettings) -> tuple[list[str], list[str]]:
@@ -139,8 +134,7 @@ def init_raw_layer(engine: Engine, db: DatabaseSettings, project_root: Path) -> 
     try:
         migrate_raw_layer(engine, db, project_root)
     except DBAPIError as exc:
-        code = exc.orig.args[0] if exc.orig is not None and exc.orig.args else None
-        if code in _PRIVILEGE_ERRORS:
+        if is_access_denied(exc):
             raise IngestionError(
                 f"The raw layer in {db.raw_schema} needs an administrator "
                 f"(missing tables: {missing or 'none'}; collation to convert: {wrong or 'none'}). "

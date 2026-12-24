@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -307,6 +308,31 @@ def _write_audit(
     return stats
 
 
+def ignored_checks(conn: Connection, db: DatabaseSettings, ddl_path: Path) -> list[str]:
+    """CHECK constraints declared in ``ddl_path`` that the server did not create."""
+    declared = set(re.findall(r"CONSTRAINT (\w+) CHECK", ddl_path.read_text(encoding="utf-8")))
+    created = conn.execute(
+        text(
+            "SELECT constraint_name FROM information_schema.check_constraints "
+            "WHERE constraint_schema = :s"
+        ),
+        {"s": db.staging_schema},
+    ).scalars()
+    return sorted(declared - {str(name) for name in created})
+
+
+def warn_about_ignored_checks(conn: Connection, db: DatabaseSettings, ddl_path: Path) -> None:
+    """TiDB accepts CHECK constraints but drops them unless told otherwise; say so."""
+    ignored = ignored_checks(conn, db, ddl_path)
+    if ignored:
+        log.warning(
+            "The server ignored %d CHECK constraints: %s. On TiDB, an administrator can enforce "
+            "them with SET GLOBAL tidb_enable_check_constraint = ON.",
+            len(ignored),
+            ", ".join(ignored),
+        )
+
+
 def run_staging(engine: Engine, db: DatabaseSettings, project_root: Path) -> StagingRunResult:
     """Rebuild the staging layer from the latest raw loads (see module docstring)."""
     init_staging_audit(engine, db, project_root)
@@ -317,6 +343,7 @@ def run_staging(engine: Engine, db: DatabaseSettings, project_root: Path) -> Sta
             raise StagingError(f"No successful raw load for: {missing}. Run ingestion first.")
         synthetic = _load_is_synthetic(conn, db, list(loads.values()))
 
+    ddl_path = sql_dir(project_root) / "staging" / "01_staging_tables.sql"
     run_log = f"{quote_identifier(db.staging_schema)}.staging_run_log"
     with engine.begin() as conn:
         run_id_raw = conn.execute(
@@ -338,7 +365,8 @@ def run_staging(engine: Engine, db: DatabaseSettings, project_root: Path) -> Sta
         # DDL causes implicit commits in MySQL: the rebuild is not one
         # transaction. A failed run is marked 'failed' and is simply re-run.
         with engine.begin() as conn:
-            run_sql_file(conn, sql_dir(project_root) / "staging" / "01_staging_tables.sql", db)
+            run_sql_file(conn, ddl_path, db)
+            warn_about_ignored_checks(conn, db, ddl_path)
         with engine.begin() as conn:
             _write_tables(conn, db, build)
             stats = _write_audit(conn, db, run_id, build, loads)

@@ -1,6 +1,6 @@
 # sql/
 
-SQL scripts for MySQL 8.0+. The pipeline (`olist-pipeline`) runs them in
+SQL scripts for MySQL 8.0+ and TiDB 7.5+. The pipeline (`olist-pipeline`) runs them in
 numeric order within each folder; only `setup/` is run by hand.
 
 | Folder | Purpose | Run by | Re-runnable |
@@ -22,4 +22,6 @@ Conventions:
   and `config/mysql/create_admin_user.example.sql` (migrations) as templates.
 - `setup/01_create_schemas.sql` uses the default schema names. If you change
   them in `.env`, update that script and the grants to match.
+- Scripts must run on both MySQL and TiDB. See
+  [TiDB](../docs/DATA_ENGINEERING.md#tidb) for the features to avoid.
 - Analytical queries and reporting views are Phase 2 and are not here yet.

@@ -10,8 +10,12 @@
 --   * Timestamps: DATETIME (local Brazil time, as in the source; no TZ).
 --   * Date-only source values (estimated delivery, review creation): DATE.
 --   * Money: DECIMAL(10,2). Coordinates: DOUBLE.
---   * Text: utf8mb4_0900_as_cs (accent- and case-sensitive), so that
---     standardised values compare exactly; keys use ascii_bin.
+--   * Text: utf8mb4_0900_bin (compares code points), so that standardised
+--     values compare exactly; keys use ascii_bin. MySQL 8 and TiDB both have
+--     it, whereas TiDB has no utf8mb4_0900_as_cs.
+--   * CHECK constraints: TiDB ignores them unless the administrator sets
+--     tidb_enable_check_constraint = ON. The pipeline warns when they are
+--     missing.
 --   * _record_number: data-record number in the source file (lineage).
 -- =====================================================================
 
@@ -36,7 +40,7 @@ CREATE TABLE {{staging}}.category_translation (
         COMMENT '1 = added by the pipeline, not in the source file',
     _record_number                 INT UNSIGNED NULL,
     PRIMARY KEY (product_category_name)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin;
 
 CREATE TABLE {{staging}}.geolocation (
     _record_number               INT UNSIGNED NOT NULL,
@@ -51,7 +55,7 @@ CREATE TABLE {{staging}}.geolocation (
     CONSTRAINT ck_geolocation_zip CHECK (geolocation_zip_code_prefix REGEXP '^[0-9]{5}$'),
     CONSTRAINT ck_geolocation_lat CHECK (geolocation_lat BETWEEN -90 AND 90),
     CONSTRAINT ck_geolocation_lng CHECK (geolocation_lng BETWEEN -180 AND 180)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'Geolocation samples after exact-duplicate removal';
 
 CREATE TABLE {{staging}}.zip_code_locations (
@@ -62,7 +66,7 @@ CREATE TABLE {{staging}}.zip_code_locations (
     state            CHAR(2) CHARACTER SET ascii COLLATE ascii_bin NULL,
     sample_count     INT UNSIGNED NOT NULL,
     PRIMARY KEY (zip_code_prefix)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'One representative location per zip prefix (derived)';
 
 CREATE TABLE {{staging}}.customers (
@@ -76,7 +80,7 @@ CREATE TABLE {{staging}}.customers (
     KEY ix_customers_unique_id (customer_unique_id),
     KEY ix_customers_zip (customer_zip_code_prefix),
     CONSTRAINT ck_customers_zip CHECK (customer_zip_code_prefix REGEXP '^[0-9]{5}$')
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'One row per customer_id (Olist issues one per order)';
 
 CREATE TABLE {{staging}}.sellers (
@@ -88,7 +92,7 @@ CREATE TABLE {{staging}}.sellers (
     PRIMARY KEY (seller_id),
     KEY ix_sellers_zip (seller_zip_code_prefix),
     CONSTRAINT ck_sellers_zip CHECK (seller_zip_code_prefix REGEXP '^[0-9]{5}$')
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin;
 
 CREATE TABLE {{staging}}.products (
     product_id                     CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -104,7 +108,7 @@ CREATE TABLE {{staging}}.products (
     _record_number                 INT UNSIGNED      NOT NULL,
     PRIMARY KEY (product_id),
     KEY ix_products_category (product_category_name)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin;
 
 CREATE TABLE {{staging}}.orders (
     order_id                       CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -122,7 +126,7 @@ CREATE TABLE {{staging}}.orders (
     KEY ix_orders_purchase (order_purchase_timestamp),
     CONSTRAINT fk_orders_customer
         FOREIGN KEY (customer_id) REFERENCES {{staging}}.customers (customer_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin;
 
 CREATE TABLE {{staging}}.order_items (
     order_id             CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -144,7 +148,7 @@ CREATE TABLE {{staging}}.order_items (
         FOREIGN KEY (product_id) REFERENCES {{staging}}.products (product_id),
     CONSTRAINT fk_order_items_seller
         FOREIGN KEY (seller_id) REFERENCES {{staging}}.sellers (seller_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'Many items per order';
 
 CREATE TABLE {{staging}}.order_payments (
@@ -159,7 +163,7 @@ CREATE TABLE {{staging}}.order_payments (
     CONSTRAINT ck_order_payments_value CHECK (payment_value >= 0),
     CONSTRAINT fk_order_payments_order
         FOREIGN KEY (order_id) REFERENCES {{staging}}.orders (order_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'Many payments per order';
 
 CREATE TABLE {{staging}}.order_reviews (
@@ -176,7 +180,7 @@ CREATE TABLE {{staging}}.order_reviews (
     CONSTRAINT ck_order_reviews_score CHECK (review_score BETWEEN 1 AND 5),
     CONSTRAINT fk_order_reviews_order
         FOREIGN KEY (order_id) REFERENCES {{staging}}.orders (order_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'Many reviews per order; one review_id can cover several orders';
 
 -- Records kept in staging but flagged by a cleaning rule (current run).
@@ -213,7 +217,7 @@ CREATE TABLE {{staging}}.record_issues (
         (record_origin = 'source' AND source_table = table_name)
         OR (record_origin = 'pipeline' AND source_table <> table_name)
     )
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin;
 
 -- Records that could not be staged (current run), with raw values as JSON.
 CREATE TABLE {{staging}}.quarantine (
@@ -227,7 +231,7 @@ CREATE TABLE {{staging}}.quarantine (
     record_json      JSON            NOT NULL,
     PRIMARY KEY (quarantine_id),
     KEY ix_quarantine_rule (table_name, rule_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin;
 
 -- Exact duplicate raw records removed by the latest staging run: one row
 -- per group of raw records identical in every source column. Stores record
@@ -256,5 +260,5 @@ CREATE TABLE {{staging}}.duplicate_groups (
     CONSTRAINT ck_duplicate_groups_copies CHECK (
         copies_removed >= 1 AND copies_in_source = copies_removed + 1
     )
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_as_cs
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_bin
   COMMENT = 'Exact duplicate groups removed from staging (latest run)';
