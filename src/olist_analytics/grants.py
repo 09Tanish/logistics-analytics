@@ -19,8 +19,15 @@ from dataclasses import dataclass
 ROLE_MEMBERSHIP = "ROLE MEMBERSHIP"
 PROXY = "PROXY"
 ALL_PRIVILEGES = "ALL PRIVILEGES"
+# Write access to the server's own grant tables: the account could edit them and
+# give itself any right.
+SYSTEM_SCHEMA_WRITE = "WRITE TO SYSTEM SCHEMA mysql"
+SYSTEM_SCHEMA = "mysql"
+_READ_ONLY = frozenset({"USAGE", "SELECT", "SHOW VIEW", "SHOW DATABASES", "PROCESS"})
 
-_NAME = r"`(?:[^`]|``)*`"
+# Possessive (*+): a name can be read in one way only, so a line that does not
+# match fails at once instead of trying every way to split doubled backticks.
+_NAME = r"`(?:[^`]|``)*+`"
 # A privilege with an optional column list: "UPDATE", "UPDATE (`a`, `b`)", "UPDATE(a)".
 _PRIVILEGE = rf"[A-Z][A-Z_ ]*?(?: ?\((?:[^`()]|{_NAME})*\))?"
 _GRANT_RE = re.compile(
@@ -66,7 +73,12 @@ def schema_matches(pattern: str, schema: str) -> bool:
 
 
 def rights_on_schema(grants: Iterable[str], schema: str) -> SchemaRights:
-    """Rights that ``SHOW GRANTS`` lines give on ``schema``, at any level."""
+    """Rights that ``SHOW GRANTS`` lines give on ``schema``, at any level.
+
+    Two rights count wherever they are granted, because they can lead to changes
+    in ``schema``: writing to the ``mysql`` system schema, and EXECUTE (a stored
+    routine can run with the rights of the administrator who created it).
+    """
     granted: set[str] = set()
     schema_wide: set[str] = set()
     for line in grants:
@@ -80,10 +92,14 @@ def rights_on_schema(grants: Iterable[str], schema: str) -> SchemaRights:
         if match is None:
             # Never echo the whole line: old servers print password hashes in it.
             raise GrantError(f"Cannot interpret this grant: {line.split(' TO ')[0][:200]!r}")
-        target = match["schema"]
-        if target != "*" and not schema_matches(target[1:-1].replace("``", "`"), schema):
-            continue
         names = {name.strip() for name in _PRIVILEGE_NAME_RE.findall(match["privileges"])}
+        target = None if match["schema"] == "*" else match["schema"][1:-1].replace("``", "`")
+        if names - _READ_ONLY and (target is None or schema_matches(target, SYSTEM_SCHEMA)):
+            granted.add(SYSTEM_SCHEMA_WRITE)
+        if names & {"EXECUTE", ALL_PRIVILEGES}:
+            granted.add("EXECUTE")
+        if target is not None and not schema_matches(target, schema):
+            continue
         if match["rest"].rstrip().endswith("WITH GRANT OPTION"):
             names.add("GRANT OPTION")
         names.discard("USAGE")  # "no privileges"

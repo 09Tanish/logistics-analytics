@@ -13,10 +13,15 @@ The only differences are the ones the templates document: random passwords
 replace the placeholders, and the accounts are created for host ``'%'``
 because a client outside the container never connects as ``localhost``.
 
+It also creates the empty schema ``olist_disposable``, which marks the server as a
+throwaway for the destructive permission test, and lets the pipeline account see it.
+
 Safety: the script refuses to run unless ``OLIST_DISPOSABLE_DB=1`` is set, the
-server is on the loopback interface, and no ``olist_*`` schema holds a table.
-Passwords are masked in the GitHub Actions log and written only to the file
-given by ``--env-file`` (default: ``$GITHUB_ENV``).
+server is on the loopback interface, and the server is unused: no schema besides
+the server's own, no table in ``test``, and no project account. Passwords are
+masked in the GitHub Actions log, never printed in errors, and written only to
+``$GITHUB_ENV`` or to a NEW file given by ``--env-file``; an existing file, such
+as a developer's ``.env``, is refused.
 """
 
 from __future__ import annotations
@@ -38,6 +43,19 @@ ROOT = Path(__file__).resolve().parents[2]
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 ADMIN_USER = "olist_admin"
 APP_USER = "olist_app"
+DISPOSABLE_MARKER = "olist_disposable"
+# Schemas that MySQL and TiDB create themselves ("test": TiDB, always empty).
+SYSTEM_SCHEMAS = frozenset(
+    {
+        "information_schema",
+        "inspection_schema",
+        "metrics_schema",
+        "mysql",
+        "performance_schema",
+        "sys",
+        "test",
+    }
+)
 # TiDB Cloud Starter limits one query to 256 MiB. Synthetic data is far below
 # that; this only keeps the CI server from being more generous than Starter.
 TIDB_QUERY_MEMORY_BYTES = 256 * 1024 * 1024
@@ -64,13 +82,27 @@ def wait_for_server(host: str, port: int, password: str, timeout: float) -> Conn
 
 
 def assert_disposable(cursor: Cursor) -> None:
-    """Refuse a server that already holds project tables."""
+    """Refuse a server that anybody has used, whatever the schemas are called."""
+    cursor.execute("SELECT schema_name FROM information_schema.schemata")
+    schemas = {str(row[0]) for row in cursor.fetchall()}
+    if not schemas:
+        raise ProvisionError("The server lists no schemas; refusing to provision it.")
+    used = sorted(name for name in schemas if name.lower() not in SYSTEM_SCHEMAS)
+    if used:
+        raise ProvisionError(
+            f"The server already has the schemas {', '.join(used)}; refusing to provision it."
+        )
+    cursor.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'test'")
+    if cursor.fetchall():
+        raise ProvisionError("The schema test holds tables; refusing to provision the server.")
     cursor.execute(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema LIKE 'olist%'"
+        "SELECT user, host FROM mysql.user WHERE user IN (%s, %s)", (ADMIN_USER, APP_USER)
     )
-    row = cursor.fetchone()
-    if row is None or int(row[0]) != 0:
-        raise ProvisionError("The server already holds olist_* tables; refusing to provision it.")
+    accounts = sorted(f"{user}@{host}" for user, host in cursor.fetchall())
+    if accounts:
+        raise ProvisionError(
+            f"The accounts {', '.join(accounts)} already exist; refusing to provision the server."
+        )
 
 
 def configure_tidb(cursor: Cursor) -> None:
@@ -88,9 +120,33 @@ def render_template(path: Path, user: str, placeholder: str, password: str) -> l
     return split_sql_statements(sql.replace(placeholder, password).replace(local, anywhere))
 
 
+def execute(cursor: Cursor, statement: str) -> None:
+    """Run a set-up statement; its error never quotes it, as it may hold a password."""
+    try:
+        cursor.execute(statement)
+    except pymysql.err.MySQLError as exc:
+        code = exc.args[0] if exc.args else "unknown"
+        start = " ".join(statement.split()[:2])
+        raise ProvisionError(f"Error {code} in a set-up statement ({start} ...).") from None
+
+
+def mask_in_actions_log(*values: str) -> None:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for value in values:
+            print(f"::add-mask::{value}", flush=True)
+
+
+def write_settings(path: Path, settings: dict[str, str], *, append: bool) -> None:
+    """Append to ``$GITHUB_ENV``, or create a new file that only its owner can read."""
+    flags = os.O_WRONLY | (os.O_APPEND if append else os.O_CREAT | os.O_EXCL)
+    with os.fdopen(os.open(path, flags, 0o600), "a", encoding="utf-8", newline="\n") as handle:
+        handle.writelines(f"{key}={value}\n" for key, value in settings.items())
+
+
 def provision(host: str, port: int, root_password: str, timeout: float) -> dict[str, str]:
     """Create schemas and accounts; return the settings the pipeline needs."""
     admin_password, app_password = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    mask_in_actions_log(admin_password, app_password)
     connection = wait_for_server(host, port, root_password, timeout)
     try:
         with connection.cursor() as cursor:
@@ -116,8 +172,10 @@ def provision(host: str, port: int, root_password: str, timeout: float) -> dict[
                     "<STRONG_PASSWORD>",
                     app_password,
                 ),
+                f"CREATE DATABASE {DISPOSABLE_MARKER}",
+                f"GRANT SELECT ON {DISPOSABLE_MARKER}.* TO '{APP_USER}'@'%'",
             ]:
-                cursor.execute(statement)
+                execute(cursor, statement)
     finally:
         connection.close()
     print(f"Provisioned {version} on {host}:{port}")
@@ -137,12 +195,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--timeout", type=float, default=120, help="Seconds to wait for the server")
-    parser.add_argument("--env-file", type=Path, help="Where to append settings ($GITHUB_ENV)")
+    parser.add_argument("--env-file", type=Path, help="NEW file for the settings")
     args = parser.parse_args(argv)
 
-    env_file = args.env_file or (
-        Path(os.environ["GITHUB_ENV"]) if os.environ.get("GITHUB_ENV") else None
-    )
+    github_env = Path(os.environ["GITHUB_ENV"]) if os.environ.get("GITHUB_ENV") else None
+    env_file = args.env_file or github_env
     try:
         if os.environ.get("OLIST_DISPOSABLE_DB") != "1":
             raise ProvisionError("Set OLIST_DISPOSABLE_DB=1 to confirm the server is disposable.")
@@ -150,18 +207,15 @@ def main(argv: list[str] | None = None) -> int:
             raise ProvisionError(f"Only a loopback server may be provisioned, not {args.host}.")
         if env_file is None:
             raise ProvisionError("Give --env-file, or run inside GitHub Actions.")
+        if env_file != github_env and os.path.lexists(env_file):
+            raise ProvisionError(f"{env_file} already exists; refusing to change it.")
         settings = provision(
             args.host, args.port, os.environ.get("OLIST_CI_ROOT_PASSWORD", ""), args.timeout
         )
     except (ProvisionError, pymysql.err.MySQLError) as exc:
         print(f"provision_database: {exc}", file=sys.stderr)
         return 1
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        for key, value in settings.items():
-            if key.endswith("PASSWORD"):
-                print(f"::add-mask::{value}")
-    with env_file.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.writelines(f"{key}={value}\n" for key, value in settings.items())
+    write_settings(env_file, settings, append=env_file == github_env)
     return 0
 
 

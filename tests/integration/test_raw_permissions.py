@@ -168,17 +168,26 @@ def test_production_grants_block_every_destructive_statement(
     if os.environ.get("OLIST_DISPOSABLE_DB") != "1":
         pytest.skip("OLIST_DISPOSABLE_DB is not 1: never attempted on a server with real data.")
     assert real_settings.db.host in {"127.0.0.1", "localhost", "::1"}
+    with real_engine.connect() as conn:
+        marker = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM information_schema.schemata "
+                "WHERE schema_name = 'olist_disposable'"
+            )
+        ).scalar_one()
+    assert marker == 1, "not provisioned by scripts/ci/provision_database.py; refusing to continue"
     raw = quote_identifier(real_settings.db.raw_schema)
     log_table, sellers = f"{raw}.etl_load_log", f"{raw}.sellers"
     with real_engine.begin() as conn:
         real_loads = conn.execute(text(f"SELECT COUNT(*) FROM {log_table} WHERE is_synthetic = 0"))
         assert real_loads.scalar_one() == 0, "olist_raw holds real data; refusing to continue"
+        # Logged as failed: a succeeded synthetic load would block real loads for good.
         load_id = conn.execute(
             text(
                 f"INSERT INTO {log_table} (table_name, file_name, file_sha256, file_size_bytes, "
                 "is_synthetic, rows_read, rows_loaded, rows_rejected, status, message, "
                 "started_at_utc, finished_at_utc) VALUES ('sellers', 'SYNTHETIC.csv', "
-                f"'{'0' * 64}', 1, 1, 1, 1, 0, 'succeeded', 'SYNTHETIC permission test', "
+                f"'{'0' * 64}', 1, 1, 1, 1, 0, 'failed', 'SYNTHETIC permission test', "
                 "UTC_TIMESTAMP(), UTC_TIMESTAMP())"
             )
         ).lastrowid
@@ -193,7 +202,7 @@ def test_production_grants_block_every_destructive_statement(
     assert all(before)
     for statement in (
         f"UPDATE {sellers} SET seller_city = 'changed'",
-        f"UPDATE {log_table} SET status = 'failed'",
+        f"UPDATE {log_table} SET status = 'succeeded'",
         f"DELETE FROM {sellers}",
         f"DELETE FROM {log_table}",
         f"REPLACE INTO {sellers} {columns} VALUES {row}",

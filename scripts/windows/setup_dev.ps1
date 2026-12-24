@@ -34,7 +34,7 @@ if (-not (Test-Path ".venv")) {
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 & $Python -m pip install --upgrade pip
-& $Python -m pip install --require-hashes -r requirements.lock
+& $Python -m pip install "--only-binary=:all:" --require-hashes -r requirements.lock
 if ($LASTEXITCODE -ne 0) { throw "Installing the locked dependencies failed (see above)." }
 & $Python -m pip install --no-deps --no-build-isolation -e .
 if ($LASTEXITCODE -ne 0) { throw "Installing the project failed (see above)." }

@@ -204,8 +204,10 @@ Two MySQL accounts with separate duties:
    ```
    It reads `SHOW GRANTS` and reports every right on the raw schema beyond
    SELECT and INSERT, including global, wildcard-schema, table and
-   single-column grants and roles that are not active. A grant it cannot
-   interpret is an error, never ignored. It then probes `UPDATE` and `DELETE`
+   single-column grants and roles that are not active. It also reports write
+   access to the `mysql` system schema and `EXECUTE` in any schema, because
+   both can lead to more rights on raw data. A grant it cannot interpret is an
+   error, never ignored. It then probes `UPDATE` and `DELETE`
    with `WHERE 1 = 0` in a rolled-back transaction, which cannot change data.
 
 If the pipeline finds missing raw tables or a wrong collation, it stops with
@@ -232,8 +234,10 @@ What differs:
 
 `OLIST_DISPOSABLE_DB=1` tells `scripts/ci/provision_database.py` and one
 destructive permission test that the server is a throwaway. **Never set it on
-a machine whose database holds real data.** Both also refuse any server that
-is not local, or that already holds project tables or real loads.
+a machine whose database holds real data.** The script also refuses any server
+that is not local, or that already has a schema or project account of its own.
+The test also refuses any server that this script did not provision (it looks
+for the schema `olist_disposable`).
 
 ## Step D: staging (cleaning)
 

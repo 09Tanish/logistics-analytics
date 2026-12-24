@@ -6,10 +6,13 @@ import importlib.util
 import json
 import re
 import shutil
+import stat
+import sys
 import tomllib
 from pathlib import Path
 from types import ModuleType
 
+import pymysql
 import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -55,6 +58,17 @@ def test_workflow_cannot_skip_database_tests() -> None:
 
 
 # ---------------------------------------------------------------- lockfile
+def test_locked_installs_accept_only_prebuilt_wheels() -> None:
+    """Building a source archive would fetch build tools that are not pinned or hashed."""
+    found = 0
+    for name in (".github/workflows/ci.yml", "README.md", "scripts/windows/setup_dev.ps1"):
+        for line in (ROOT / name).read_text(encoding="utf-8").splitlines():
+            if "--require-hashes" in line:
+                found += 1
+                assert "--only-binary=:all:" in line, f"{name}: {line.strip()}"
+    assert found == 5
+
+
 def _requirements(name: str) -> list[Requirement]:
     lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
     return [Requirement(x) for x in lines if x.strip() and not x.startswith(("#", "-r"))]
@@ -113,14 +127,121 @@ def test_provisioning_refuses_servers_that_may_hold_real_data(
     assert script.main(["--port", "3306", "--host", "db.example.com", *env_file]) == 1
     assert "loopback" in capsys.readouterr().err
 
-    class Cursor:
-        def execute(self, sql: str) -> None: ...
 
-        def fetchone(self) -> tuple[int]:
-            return (1,)
+class FakeCursor:
+    """Answers the three questions that ``assert_disposable`` asks, in order."""
 
+    def __init__(self, schemas: list[str], test_tables: list[str], accounts: list[str]) -> None:
+        self.answers: list[list[tuple[str, ...]]] = [
+            [(name,) for name in schemas],
+            [(name,) for name in test_tables],
+            [(name, "%") for name in accounts],
+        ]
+
+    def execute(self, sql: str, args: object = None) -> None: ...
+
+    def fetchall(self) -> list[tuple[str, ...]]:
+        return self.answers.pop(0)
+
+
+FRESH_MYSQL = ["mysql", "information_schema", "performance_schema", "sys"]
+FRESH_TIDB = ["INFORMATION_SCHEMA", "METRICS_SCHEMA", "mysql", "PERFORMANCE_SCHEMA", "sys", "test"]
+
+
+@pytest.mark.parametrize("schemas", [FRESH_MYSQL, FRESH_TIDB], ids=["mysql", "tidb"])
+def test_provisioning_accepts_an_unused_server(schemas: list[str]) -> None:
+    _script("provision_database").assert_disposable(FakeCursor(schemas, [], []))
+
+
+@pytest.mark.parametrize(
+    ("extra_schemas", "test_tables", "accounts"),
+    [
+        (["olist_raw"], [], []),  # set up, nothing loaded yet
+        (["OLIST_RAW"], [], []),
+        (["logistics_raw"], [], []),  # schema names can be changed in .env
+        (["shop"], [], []),  # somebody else's data
+        ([], ["orders"], []),
+        ([], [], ["olist_app"]),  # would keep its old password
+    ],
+)
+def test_provisioning_refuses_a_server_in_use(
+    extra_schemas: list[str], test_tables: list[str], accounts: list[str]
+) -> None:
+    script = _script("provision_database")
+    cursor = FakeCursor([*FRESH_TIDB, *extra_schemas], test_tables, accounts)
     with pytest.raises(script.ProvisionError, match="refusing to provision"):
-        script.assert_disposable(Cursor())
+        script.assert_disposable(cursor)
+
+
+def test_provisioning_never_changes_an_existing_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _script("provision_database")
+    monkeypatch.setenv("OLIST_DISPOSABLE_DB", "1")
+    monkeypatch.delenv("GITHUB_ENV", raising=False)
+    monkeypatch.setattr(script, "provision", lambda *args: {"KEY": "generated"})
+    mine = tmp_path / ".env"
+    mine.write_text("KEY=mine\n", encoding="utf-8")
+    assert script.main(["--port", "3306", "--env-file", str(mine)]) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert mine.read_text(encoding="utf-8") == "KEY=mine\n"
+    with pytest.raises(FileExistsError):
+        script.write_settings(mine, {"KEY": "generated"}, append=False)
+
+    new = tmp_path / "new.env"
+    assert script.main(["--port", "3306", "--env-file", str(new)]) == 0
+    assert new.read_text(encoding="utf-8") == "KEY=generated\n"
+    if sys.platform != "win32":  # Windows has no POSIX permission bits
+        assert stat.S_IMODE(new.stat().st_mode) == 0o600
+
+    github_env = tmp_path / "github_env"
+    github_env.write_text("OTHER=kept\n", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_ENV", str(github_env))
+    assert script.main(["--port", "3306"]) == 0
+    assert github_env.read_text(encoding="utf-8") == "OTHER=kept\nKEY=generated\n"
+
+
+def test_provisioning_errors_never_show_a_password(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _script("provision_database")
+    generated = "generated-" + "value"
+
+    class Broken(FakeCursor):
+        """Servers quote the statement in a syntax error."""
+
+        def __enter__(self) -> Broken:
+            return self
+
+        def __exit__(self, *args: object) -> None: ...
+
+        def execute(self, sql: str, args: object = None) -> None:
+            if "IDENTIFIED BY" in sql:
+                raise pymysql.err.ProgrammingError(1064, f"syntax error near '{sql}'")
+
+        def fetchone(self) -> tuple[str]:
+            return ("8.4.13",)
+
+    class Server:
+        def cursor(self) -> Broken:
+            return Broken(FRESH_MYSQL, [], [])
+
+        def close(self) -> None: ...
+
+    monkeypatch.setenv("OLIST_DISPOSABLE_DB", "1")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(script.secrets, "token_urlsafe", lambda size: generated)
+    monkeypatch.setattr(script, "wait_for_server", lambda *args: Server())
+    assert script.main(["--port", "3306", "--env-file", str(tmp_path / "env")]) == 1
+    output = capsys.readouterr()
+    assert "Error 1064 in a set-up statement (CREATE USER ...)" in output.err
+    assert generated not in output.out + output.err
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")  # masked before the first statement
+    assert script.main(["--port", "3306", "--env-file", str(tmp_path / "env")]) == 1
+    output = capsys.readouterr()
+    assert output.out == f"::add-mask::{generated}\n" * 2
+    assert generated not in output.err
 
 
 def test_report_verification_accepts_only_the_expected_report(tmp_path: Path) -> None:

@@ -131,7 +131,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install --require-hashes -r requirements.lock
+pip install --only-binary=:all: --require-hashes -r requirements.lock
 pip install --no-deps --no-build-isolation -e .
 git config core.hooksPath .githooks          # enable the pre-commit guard
 sudo bash scripts/cloud/setup_mysql_dev.sh   # optional disposable MySQL; writes .env
@@ -153,7 +153,8 @@ only**. It uses no secrets and no cloud services:
   one) and the integration tests. A skipped database test fails the job.
 
 Dependencies are installed from `requirements.lock`, which pins every version
-and hash for Python 3.11 – 3.13 on Windows and Linux. The command to
+and hash for Python 3.11 – 3.13 on Windows and Linux. Only prebuilt wheels are
+accepted, so installing them never runs unpinned build tools. The command to
 regenerate it is at the top of `requirements.in`.
 
 ## Everyday commands
