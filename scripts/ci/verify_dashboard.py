@@ -1,17 +1,22 @@
-"""Open the built dashboard in Chrome and compare it with the committed reports.
+"""Open the dashboard in Chrome and compare it with the committed reports.
 
-    python scripts/ci/verify_dashboard.py FOLDER [--label "MySQL 8.0"]
+    python scripts/ci/verify_dashboard.py SITE [--label "MySQL 8.0"] [--since TIME]
 
-FOLDER is the output of ``olist-dashboard``. It passes only if
+SITE is the output folder of ``olist-dashboard`` or the address of the public
+page. It passes only if
 
 * ``kpis.json`` is labelled SYNTHETIC and holds exactly the KPIs, check counts
   and warnings of the reports in ``docs/reports``;
 * the browser draws the page and has nothing to report: no script error, and
   nothing that the page's security policy had to block;
 * the page says that the data is synthetic, and every headline number, bar and
-  table cell shows the value in ``kpis.json``.
+  table cell shows the value in ``kpis.json``;
+* with ``--since``: the pipeline run that it shows finished at TIME or later.
 
-Needs Google Chrome or Chromium.
+After publishing, GitHub may show the previous page for some minutes. A public
+page therefore gets twelve minutes to pass.
+
+Needs Google Chrome or Chromium, and nothing but Python's standard library.
 """
 
 from __future__ import annotations
@@ -24,11 +29,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from calendar import month_abbr
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from urllib.request import urlopen
 from xml.etree.ElementTree import Element, TreeBuilder
 
 REPORTS = Path(__file__).resolve().parents[2] / "docs" / "reports"
@@ -52,6 +61,7 @@ BARS = {
 }
 NOT_SHOWN = {"sort_order", "check_id"}
 VOID_ELEMENTS = {"br", "hr", "img", "input", "link", "meta"}
+PATIENCE, PAUSE = 12 * 60, 15  # seconds; GitHub's servers keep a page for ten minutes
 
 
 # ---------------------------------------------------------------- the data file
@@ -123,8 +133,9 @@ def find_browser() -> str | None:
     return next(filter(None, map(shutil.which, BROWSERS)), None)
 
 
-def open_page(browser: str, page: Path) -> tuple[Element, list[str]]:
+def open_page(browser: str, address: str) -> tuple[Element, list[str]]:
     """The page after its script has run, and everything the browser logged about it."""
+    host = urlsplit(address).hostname  # none for a file
     command = [
         browser,
         "--headless",
@@ -132,13 +143,14 @@ def open_page(browser: str, page: Path) -> tuple[Element, list[str]]:
         "--enable-logging=stderr",
         "--no-first-run",
         "--no-proxy-server",
-        "--host-resolver-rules=MAP * ~NOTFOUND",  # no network at all
+        # No network at all, except for the server of a public page.
+        "--host-resolver-rules=MAP * ~NOTFOUND" + (f", EXCLUDE {host}" if host else ""),
     ]
     if hasattr(os, "geteuid") and os.geteuid() == 0:  # Chrome's sandbox does not work as root
         command.append("--no-sandbox")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         result = subprocess.run(  # noqa: S603 - fixed arguments, no shell
-            [*command, f"--user-data-dir={profile}", page.resolve().as_uri()],
+            [*command, f"--user-data-dir={profile}", address],
             capture_output=True,
             encoding="utf-8",
             timeout=120,
@@ -159,10 +171,11 @@ def page_problems(export: Mapping[str, Any], page: Element, logged: Sequence[str
         return [*found, "the page could not draw the dashboard"]
 
     kpis, checks = export["kpis"], export["checks"]
+    finished = datetime.fromisoformat(export["run_finished_at_utc"])
     run = (
-        f"{export['run_finished_at_utc'][11:16]} UTC, on {export['database']}. Of "
-        f"{checks['total']} data checks, {checks['failed']} failed and "
-        f"{checks['warnings']} gave a warning."
+        f"Last run: {finished.day} {month_abbr[finished.month]} {finished:%Y, %H:%M} UTC, "
+        f"on {export['database']}. Of {checks['total']} data checks, {checks['failed']} "
+        f"failed and {checks['warnings']} gave a warning."
     )
     if run not in _text(page.find(".//*[@id='run']")):
         found.append("the run time or the check counts are wrong")
@@ -240,30 +253,56 @@ def _shows(text: str, value: Any) -> bool:
 
 
 # ---------------------------------------------------------------- command line
+def site_problems(browser: str, site: str, since: datetime | None = None) -> list[str]:
+    """Everything that is wrong with a folder or a public page; empty if it passes."""
+    if site.startswith(("https://", "http://")):
+        page = site.rstrip("/") + "/"
+        with urlopen(f"{page}kpis.json", timeout=30) as response:  # noqa: S310 - checked above
+            export = json.load(response)
+    else:
+        page = (Path(site) / "index.html").resolve().as_uri()
+        export = json.loads((Path(site) / "kpis.json").read_text(encoding="utf-8"))
+    finished = export["run_finished_at_utc"]
+    if since is not None and datetime.fromisoformat(finished) < since:
+        return [f"it shows an older pipeline run, finished {finished}"]
+    return [*data_problems(export), *page_problems(export, *open_page(browser, page))]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify the dashboard of the synthetic sample.")
-    parser.add_argument("folder", type=Path, help="Output folder of olist-dashboard")
-    parser.add_argument("--label", default="database", help="Engine name for the summary")
+    parser.add_argument("site", help="Output folder of olist-dashboard, or a web address")
+    parser.add_argument("--label", help="Name for the summary (default: SITE)")
+    parser.add_argument(
+        "--since",
+        type=datetime.fromisoformat,
+        metavar="TIME",
+        help="Only accept a pipeline run that finished at TIME or later (ISO 8601 with time zone)",
+    )
     args = parser.parse_args(argv)
+    label = args.label or args.site
     browser = find_browser()
     if browser is None:
         print(f"verify_dashboard: needs one of {', '.join(BROWSERS)}", file=sys.stderr)
         return 2
-    try:
-        export = json.loads((args.folder / "kpis.json").read_text(encoding="utf-8"))
-        page, logged = open_page(browser, args.folder / "index.html")
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"verify_dashboard: {exc}", file=sys.stderr)
-        return 2
-    found = [*data_problems(export), *page_problems(export, page, logged)]
+    give_up = time.monotonic() + (PATIENCE if "://" in args.site else 0)
+    while True:
+        try:
+            found, code = site_problems(browser, args.site, args.since), 1
+        except (OSError, ValueError, LookupError, subprocess.SubprocessError) as exc:
+            found, code = [f"{type(exc).__name__}: {exc}"], 2
+        if not found or time.monotonic() >= give_up:
+            break
+        print(f"{label}: not yet ({found[0][:200]})", flush=True)
+        time.sleep(PAUSE)
     if found:
-        print(f"{args.label}: dashboard verification FAILED", file=sys.stderr)
+        print(f"{label}: dashboard verification FAILED", file=sys.stderr)
         for problem in found:
             print(f"  - {problem}", file=sys.stderr)
-        return 1
+        return code
+    expected = committed_export()
     line = (
-        f"{args.label}: the dashboard shows {len(export['kpis'])} KPI views and the results of "
-        f"{export['checks']['total']} checks, equal to the committed reports (synthetic data)"
+        f"{label}: the dashboard shows {len(expected['kpis'])} KPI views and the results of "
+        f"{expected['checks']['total']} checks, equal to the committed reports (synthetic data)"
     )
     print(line)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

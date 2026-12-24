@@ -25,12 +25,23 @@ REPORTS = ROOT / "docs" / "reports"
 
 
 # ---------------------------------------------------------------- workflow
-def test_workflow_has_no_secrets_and_only_read_access() -> None:
+def _jobs() -> dict[str, str]:
+    """The text of every job, by its key and in the order of the file."""
+    parts = re.split(r"^  ([\w-]+):\n", WORKFLOW.split("\njobs:\n")[1], flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_workflow_has_no_secrets_and_only_one_job_can_write() -> None:
     assert "secrets." not in WORKFLOW
+    assert "github.token" not in WORKFLOW
     assert "pull_request_target" not in WORKFLOW
-    assert re.findall(r"^ *permissions:\n((?:  +\S.*\n)+)", WORKFLOW, re.M) == [
-        "  contents: read\n"
-    ]
+    assert "\npermissions:\n  contents: read\n\n" in WORKFLOW
+    assert WORKFLOW.count("permissions:") == 2
+    assert re.findall(r"([\w-]+): write", WORKFLOW) == ["pages", "id-token"]
+    publish = _jobs()["publish"]
+    assert re.findall(r"([\w-]+): write", publish) == ["pages", "id-token"]
+    assert "run:" not in publish  # no code but GitHub's action gets the write access
+    assert re.findall(r"uses: ([\w/-]+)@", publish) == ["actions/deploy-pages"]
     checkouts = WORKFLOW.count("actions/checkout@")
     assert checkouts == WORKFLOW.count("persist-credentials: false") > 0
 
@@ -44,11 +55,43 @@ def test_workflow_pins_actions_and_images_by_digest() -> None:
     assert all(re.search(r"@sha256:[0-9a-f]{64}$", i) for i in images), images
 
 
-def test_workflow_publishes_nothing() -> None:
-    """The dashboard goes online only after a separate decision."""
-    actions = {name.split("@")[0] for name in re.findall(r"uses: (\S+)", WORKFLOW)}
-    assert actions == {"actions/checkout", "actions/setup-python"}
+def test_only_the_checked_page_of_the_reference_database_goes_online() -> None:
+    base = "github.ref == 'refs/heads/feature/phase-1-foundation'"
+    actions = re.findall(r"uses: ([\w/-]+)@", WORKFLOW)
+    assert set(actions) == {
+        "actions/checkout",
+        "actions/setup-python",
+        "actions/upload-pages-artifact",
+        "actions/deploy-pages",
+    }
+    assert actions.count("actions/upload-pages-artifact") == 1
     assert not re.search(r"\b(gh|git) ", WORKFLOW)
+
+    jobs = _jobs()
+    steps = jobs["database"].split("\n      - ")
+    names = [step.splitlines()[0].removeprefix("name: ") for step in steps]
+    build = names.index("Build the dashboard with the read-only account")
+    assert names[build + 1 : build + 4] == [
+        "Verify the dashboard in Chrome",
+        "Name the page to publish",
+        "Hand the page to the publishing job",
+    ]
+    assert f"        if: matrix.engine == 'MySQL 8.4' && {base}\n" in steps[build + 2]
+    assert "        if: steps.page.outputs.artifact\n" in steps[build + 3]
+    assert steps[build + 3].endswith("path: ${{ runner.temp }}/site")
+    assert "$RUNNER_TEMP/site" in steps[build]
+    # Two pages with one name could not be published after "Re-run all jobs".
+    assert 'echo "artifact=dashboard-$GITHUB_RUN_ATTEMPT"' in steps[build + 2]
+    assert "name: ${{ steps.page.outputs.artifact }}" in steps[build + 3]
+    assert "artifact_name: ${{ needs.database.outputs.artifact }}" in jobs["publish"]
+
+    # Without a status function such as always(), a job runs only if all it needs passed.
+    assert "    needs: [database, ci-passed]\n" in jobs["publish"]
+    assert f"    if: {base}\n" in jobs["publish"]
+    assert "    needs: [database, publish]\n" in jobs["online"]
+    assert "if:" not in jobs["online"]
+    assert '"$ADDRESS" --since "$RUN_FINISHED"' in jobs["online"]
+    assert WORKFLOW.count("always()") == jobs["ci-passed"].count("always()") == 1
 
 
 def test_workflow_cannot_skip_database_or_browser_tests() -> None:
@@ -59,12 +102,13 @@ def test_workflow_cannot_skip_database_or_browser_tests() -> None:
 
 
 def test_the_final_check_covers_every_job() -> None:
-    jobs = re.findall(r"^  ([\w-]+):\n(?:    #.*\n)*    name:", WORKFLOW, re.M)
-    assert jobs.pop() == "ci-passed"
-    needs = re.search(r"needs: \[(.+)\]", WORKFLOW)
+    jobs = list(_jobs())
+    assert jobs[-3:] == ["ci-passed", "publish", "online"]
+    final = _jobs()["ci-passed"]
+    needs = re.search(r"needs: \[(.+)\]", final)
     assert needs is not None
-    assert needs.group(1).split(", ") == jobs
-    assert re.findall(r"needs\.([\w-]+)\.result == 'success'", WORKFLOW) == jobs
+    assert needs.group(1).split(", ") == jobs[:-3]
+    assert re.findall(r"needs\.([\w-]+)\.result == 'success'", final) == jobs[:-3]
 
 
 def test_workflow_verifies_what_it_downloads() -> None:
