@@ -336,6 +336,8 @@ Persistent. One row per check per data-quality run.
 
 ## Warehouse layer (`olist_warehouse`)
 
+[KPIS.md](KPIS.md) describes the KPI views on top of these tables.
+
 ### `dim_date`
 
 Calendar dimension. Grain: day. Covers every date referenced by any fact. `date_key` = yyyymmdd.

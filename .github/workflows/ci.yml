@@ -142,17 +142,47 @@ jobs:
         run: olist-pipeline run --sample --schema-prefix olist_test --reports ci-reports
       - name: Verify all 156 data-quality checks
         run: python scripts/ci/verify_quality_report.py ci-reports --label "${{ matrix.engine }}"
+      - name: Verify that every KPI equals the committed report
+        run: python scripts/ci/verify_kpis.py --label "${{ matrix.engine }}"
       - name: Integration tests
         run: python -m pytest -m "integration and not real_data"
+
+  container:
+    # Builds .devcontainer with the official CLI. Close to a real codespace, but
+    # not a test of GitHub Codespaces itself.
+    name: Browser development container (Codespaces)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the Dev Container CLI
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cli.tgz" https://registry.npmjs.org/@devcontainers/cli/-/cli-0.93.0.tgz
+          echo "96000b6035ba7052213827f7ee0cefa30fb29531f7485384dfe7b1da3d5556d9  $RUNNER_TEMP/cli.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/cli.tgz" -C "$RUNNER_TEMP"
+      - name: Create the container and run its set-up script
+        run: node "$RUNNER_TEMP/package/devcontainer.js" up --workspace-folder .
+      - name: Verify that the sample is loaded
+        run: >-
+          node "$RUNNER_TEMP/package/devcontainer.js" exec --workspace-folder .
+          .venv/bin/python scripts/ci/verify_kpis.py --label "Development container"
+      - name: Integration tests (without the one that needs a disposable server)
+        run: >-
+          node "$RUNNER_TEMP/package/devcontainer.js" exec --workspace-folder .
+          env OLIST_REQUIRE_DB_TESTS=1 .venv/bin/python -m pytest
+          -m "integration and not real_data"
+          --deselect tests/integration/test_raw_permissions.py::test_production_grants_block_every_destructive_statement
 
   ci-passed:
     name: CI passed
     if: always()
-    needs: [static, unit, windows, database]
+    needs: [static, unit, windows, database, container]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Fail unless every job succeeded
         env:
-          SUCCEEDED: ${{ needs.static.result == 'success' && needs.unit.result == 'success' && needs.windows.result == 'success' && needs.database.result == 'success' }}
+          SUCCEEDED: ${{ needs.static.result == 'success' && needs.unit.result == 'success' && needs.windows.result == 'success' && needs.database.result == 'success' && needs.container.result == 'success' }}
         run: test "$SUCCEEDED" = "true"

@@ -23,11 +23,13 @@ def pytest_runtest_makereport(
     """With ``OLIST_REQUIRE_DB_TESTS=1`` (CI), a skipped database test is a failure.
 
     Integration tests skip when no server is configured, which is right on a
-    developer's machine but would let CI pass without testing anything.
+    developer's machine but would let CI pass without testing anything. Expected
+    failures (xfail) stay what they are: known gaps, reported as such.
     """
     report = yield
     if (
         report.skipped
+        and not hasattr(report, "wasxfail")
         and os.environ.get("OLIST_REQUIRE_DB_TESTS") == "1"
         and item.get_closest_marker("integration")
         and not item.get_closest_marker("real_data")

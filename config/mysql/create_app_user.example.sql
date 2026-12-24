@@ -52,6 +52,5 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX,
       CREATE VIEW, SHOW VIEW, CREATE TEMPORARY TABLES, REFERENCES
     ON olist_test_warehouse.* TO 'olist_app'@'localhost';
 
--- Optional: a read-only account for Power BI (recommended).
--- CREATE USER IF NOT EXISTS 'olist_bi'@'localhost' IDENTIFIED BY '<ANOTHER_PASSWORD>';
--- GRANT SELECT, SHOW VIEW ON olist_warehouse.* TO 'olist_bi'@'localhost';
+-- Dashboards and reports use a read-only account of their own instead:
+-- create_bi_user.example.sql.

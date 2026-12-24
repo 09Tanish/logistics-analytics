@@ -7,7 +7,8 @@ exactly what an administrator runs by hand:
 
 1. ``sql/setup/01_create_schemas.sql``
 2. ``config/mysql/create_admin_user.example.sql``
-3. ``config/mysql/create_app_user.example.sql`` (TiDB: the file in ``config/tidb``)
+3. ``config/mysql/create_app_user.example.sql`` and ``create_bi_user.example.sql``
+   (TiDB: the files in ``config/tidb``)
 
 The only differences are the ones the templates document: random passwords
 replace the placeholders, and the accounts are created for host ``'%'``
@@ -43,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 ADMIN_USER = "olist_admin"
 APP_USER = "olist_app"
+BI_USER = "olist_bi"
 DISPOSABLE_MARKER = "olist_disposable"
 # Schemas that MySQL and TiDB create themselves ("test": TiDB, always empty).
 SYSTEM_SCHEMAS = frozenset(
@@ -96,7 +98,8 @@ def assert_disposable(cursor: Cursor) -> None:
     if cursor.fetchall():
         raise ProvisionError("The schema test holds tables; refusing to provision the server.")
     cursor.execute(
-        "SELECT user, host FROM mysql.user WHERE user IN (%s, %s)", (ADMIN_USER, APP_USER)
+        "SELECT user, host FROM mysql.user WHERE user IN (%s, %s, %s)",
+        (ADMIN_USER, APP_USER, BI_USER),
     )
     accounts = sorted(f"{user}@{host}" for user, host in cursor.fetchall())
     if accounts:
@@ -145,8 +148,8 @@ def write_settings(path: Path, settings: dict[str, str], *, append: bool) -> Non
 
 def provision(host: str, port: int, root_password: str, timeout: float) -> dict[str, str]:
     """Create schemas and accounts; return the settings the pipeline needs."""
-    admin_password, app_password = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
-    mask_in_actions_log(admin_password, app_password)
+    admin_password, app_password, bi_password = (secrets.token_urlsafe(24) for _ in range(3))
+    mask_in_actions_log(admin_password, app_password, bi_password)
     connection = wait_for_server(host, port, root_password, timeout)
     try:
         with connection.cursor() as cursor:
@@ -156,21 +159,28 @@ def provision(host: str, port: int, root_password: str, timeout: float) -> dict[
             is_tidb = "TiDB" in version
             if is_tidb:
                 configure_tidb(cursor)
-            config = ROOT / "config"
+            mysql_templates = ROOT / "config" / "mysql"
+            templates = ROOT / "config" / "tidb" if is_tidb else mysql_templates
             setup = ROOT / "sql" / "setup" / "01_create_schemas.sql"
             for statement in [
                 *split_sql_statements(setup.read_text(encoding="utf-8")),
                 *render_template(
-                    config / "mysql" / "create_admin_user.example.sql",
+                    mysql_templates / "create_admin_user.example.sql",
                     ADMIN_USER,
                     "<ADMIN_PASSWORD>",
                     admin_password,
                 ),
                 *render_template(
-                    config / ("tidb" if is_tidb else "mysql") / "create_app_user.example.sql",
+                    templates / "create_app_user.example.sql",
                     APP_USER,
                     "<STRONG_PASSWORD>",
                     app_password,
+                ),
+                *render_template(
+                    templates / "create_bi_user.example.sql",
+                    BI_USER,
+                    "<BI_PASSWORD>",
+                    bi_password,
                 ),
                 f"CREATE DATABASE {DISPOSABLE_MARKER}",
                 f"GRANT SELECT ON {DISPOSABLE_MARKER}.* TO '{APP_USER}'@'%'",
@@ -187,6 +197,8 @@ def provision(host: str, port: int, root_password: str, timeout: float) -> dict[
         "OLIST_DB_PASSWORD": app_password,
         "OLIST_DB_ADMIN_USER": ADMIN_USER,
         "OLIST_DB_ADMIN_PASSWORD": admin_password,
+        "OLIST_DB_BI_USER": BI_USER,
+        "OLIST_DB_BI_PASSWORD": bi_password,
     }
 
 

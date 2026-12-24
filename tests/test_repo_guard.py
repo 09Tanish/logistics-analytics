@@ -17,6 +17,7 @@ import pytest
 
 from olist_analytics.repo_guard import (
     MAX_FILE_BYTES,
+    PASSWORD_KEYS,
     candidate_files,
     check_file,
     check_files,
@@ -154,6 +155,16 @@ def test_real_json_reports_are_blocked(path: str) -> None:
     assert "report" in _rules(path, _profile_json(SYN, False))
 
 
+def test_kpi_reports_follow_the_same_rule() -> None:
+    real, synthetic = (f"# KPI report\n\n**Dataset:** {x}\n".encode() for x in (REAL, SYN))
+    committed = "docs/reports/kpi_report_synthetic.md"
+    assert "report" in _rules(committed, real)
+    assert "report" in _rules("notes/summary.md", real)  # renamed, detected by content
+    assert "report" in _rules("exports/kpi_report.csv", b"calendar_month,orders\n")
+    assert "report" in _rules("exports/report_kpis_2018.csv", b"calendar_month,orders\n")
+    assert check_file(committed, synthetic) == []
+
+
 def test_synthetic_reports_only_in_docs_reports() -> None:
     assert check_file("docs/reports/data_quality_report_synthetic.md", _dq_md(SYN)) == []
     assert "report" in _rules("reports/data_quality_report_synthetic.md", _dq_md(SYN))
@@ -184,6 +195,7 @@ def test_env_example_with_placeholders_passes() -> None:
         f"{PASSWORD_KEY}={FAKE_SECRET}",
         f"export {PASSWORD_KEY}='{FAKE_SECRET}'",
         f"OLIST_DB_ADMIN_PASSWORD = {FAKE_SECRET}",
+        f"OLIST_DB_BI_PASSWORD={FAKE_SECRET}",
         f"MYSQL_ROOT_PASSWORD: {FAKE_SECRET}",
         f"CREATE USER 'x'@'localhost' IDENTIFIED BY '{FAKE_SECRET}';",
         f"url = 'mysql+pymysql://olist_app:{FAKE_SECRET}@127.0.0.1:3306/olist'",
@@ -210,8 +222,9 @@ def test_placeholders_pass(line: str) -> None:
     assert check_file("docs/notes.md", line.encode()) == []
 
 
-def test_local_env_password_values_are_detected(tmp_path: Path) -> None:
-    (tmp_path / ".env").write_text(f"{PASSWORD_KEY}={FAKE_SECRET}\n", encoding="utf-8")
+@pytest.mark.parametrize("key", PASSWORD_KEYS)
+def test_local_env_password_values_are_detected(tmp_path: Path, key: str) -> None:
+    (tmp_path / ".env").write_text(f"{key}={FAKE_SECRET}\n", encoding="utf-8")
     secrets = local_secrets(tmp_path, environ={})
     assert secrets == [FAKE_SECRET.encode()]
     content = f"connect with {FAKE_SECRET} please".encode()

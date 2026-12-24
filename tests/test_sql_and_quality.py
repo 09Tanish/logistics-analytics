@@ -30,6 +30,7 @@ from olist_analytics.quality import (
     warehouse_checks,
 )
 from olist_analytics.schemas import ALL_TABLES, get_table
+from olist_analytics.warehouse import WAREHOUSE_SCRIPTS
 
 DB = DatabaseSettings(
     host="localhost", port=3306, user="u", password="unused-in-these-tests"
@@ -118,6 +119,25 @@ def test_staging_tables_do_not_assume_one_order_per_customer() -> None:
     assert "UNIQUE KEY" not in orders
     reviews = text.split("CREATE TABLE {{staging}}.order_reviews", 1)[1].split(";", 1)[0]
     assert "PRIMARY KEY (review_id, order_id)" in reviews
+
+
+def test_kpi_views_exist_only_while_the_warehouse_is_complete() -> None:
+    """The first warehouse script drops every view that the last one creates."""
+    folder = Path(__file__).parents[1] / "sql/warehouse"
+    created = split_sql_statements((folder / "04_kpi_views.sql").read_text("utf-8"))
+    names = []
+    for statement in created:
+        # INVOKER: a view must never show more than its reader may read.
+        match = re.match(r"CREATE OR REPLACE SQL SECURITY INVOKER VIEW (\S+) AS\n", statement)
+        assert match, statement[:80]
+        names.append(match.group(1))
+        # TiDB rounds AVG() before the final rounding, so the engines would disagree.
+        assert not re.search(r"\bAVG\s*\(", statement, re.IGNORECASE), match.group(1)
+    first = split_sql_statements((folder / "01_warehouse_tables.sql").read_text("utf-8"))[0]
+    assert first.startswith("DROP VIEW IF EXISTS\n")
+    assert sorted(re.findall(r"\{\{warehouse\}\}\.\w+", first)) == sorted(names)
+    assert WAREHOUSE_SCRIPTS[0] == "01_warehouse_tables.sql"
+    assert WAREHOUSE_SCRIPTS[-1] == "04_kpi_views.sql"
 
 
 # ---------------------------------------------------------------- DQ catalogue

@@ -1,8 +1,8 @@
-"""Build the warehouse star schema from the staging layer.
+"""Build the warehouse star schema and its KPI views from the staging layer.
 
 The warehouse is fully derived from staging, so it is rebuilt on every run:
 ``sql/warehouse/01_warehouse_tables.sql`` (drop and create), then
-``02_load_dimensions.sql`` and ``03_load_facts.sql``.
+``02_load_dimensions.sql``, ``03_load_facts.sql`` and ``04_kpi_views.sql``.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ WAREHOUSE_SCRIPTS: tuple[str, ...] = (
     "01_warehouse_tables.sql",
     "02_load_dimensions.sql",
     "03_load_facts.sql",
+    "04_kpi_views.sql",
 )
 WAREHOUSE_TABLES: tuple[str, ...] = (
     "dim_date",
@@ -46,7 +47,7 @@ class WarehouseResult:
 
 
 def run_warehouse(engine: Engine, db: DatabaseSettings, project_root: Path) -> WarehouseResult:
-    """Rebuild every warehouse table and return their row counts."""
+    """Rebuild every warehouse table and KPI view; return the row counts of the tables."""
     folder = sql_dir(project_root) / "warehouse"
     try:
         for script in WAREHOUSE_SCRIPTS:

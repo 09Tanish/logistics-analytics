@@ -16,7 +16,7 @@ Blocked:
   first line is the header of a source file, unless it is the committed
   synthetic sample in ``data/sample`` with its exact SHA-256 fingerprint;
   archives, Power BI ``.pbix``, database files and SQL dumps;
-* **real-data reports**: profiling / data-quality reports anywhere except
+* **real-data reports**: profiling, data-quality and KPI reports anywhere except
   ``docs/reports/*_synthetic.{md,json}``, and there only when the content is
   labelled SYNTHETIC;
 * **credentials**: ``.env`` files (except ``.env.example``), key files,
@@ -53,7 +53,7 @@ SAMPLE_DIR = "data/sample"
 SAMPLE_ALLOWED = frozenset({"README.md", MANIFEST_NAME, *SYNTHETIC_FINGERPRINTS})
 REPORT_DIR = "docs/reports"
 SYNTHETIC_LABEL = "SYNTHETIC"
-PASSWORD_KEYS = ("OLIST_DB_PASSWORD", "OLIST_DB_ADMIN_PASSWORD")
+PASSWORD_KEYS = ("OLIST_DB_PASSWORD", "OLIST_DB_ADMIN_PASSWORD", "OLIST_DB_BI_PASSWORD")
 PLACEHOLDERS = frozenset({"", "change_me", "changeme", "password", "xxx", "***", "********"})
 
 SOURCE_FILE_NAMES = frozenset(t.file_name for t in ALL_TABLES)
@@ -74,12 +74,14 @@ ARTEFACT_DIRS = frozenset(
     }
 )  # fmt: skip
 LOCAL_DATA_DIRS = ("data/raw/", "data/processed/", "data/exports/", "logs/", "reports/")
-REPORT_TITLES = (b"# Data quality report", b"# Dataset profiling report")
-REPORT_NAME_RE = re.compile(r"(profil|data_quality|dq)[\w.-]*report|report[\w.-]*(profil|quality)")
+REPORT_TITLES = (b"# Data quality report", b"# Dataset profiling report", b"# KPI report")
+REPORT_NAME_RE = re.compile(
+    r"(profil|data_quality|dq|kpi)[\w.-]*report|report[\w.-]*(profil|quality|kpi)"
+)
 
 _PRIVATE_KEY_RE = re.compile(rb"-----BEGIN (?:[A-Z]+ )*PRIVATE" + rb" KEY-----")
 _ENV_PASSWORD_RE = re.compile(
-    rb"^\s*(?:export\s+)?(OLIST_DB_(?:ADMIN_)?PASSWORD|MYSQL_(?:ROOT_)?PASSWORD)\s*[=:]\s*(.*)$",
+    rb"^\s*(?:export\s+)?(OLIST_DB_(?:ADMIN_|BI_)?PASSWORD|MYSQL_(?:ROOT_)?PASSWORD)\s*[=:]\s*(.*)$",
     re.MULTILINE,
 )
 _IDENTIFIED_RE = re.compile(rb"IDENTIFIED\s+(?:WITH\s+\S+\s+)?BY\s+'([^']*)'", re.IGNORECASE)

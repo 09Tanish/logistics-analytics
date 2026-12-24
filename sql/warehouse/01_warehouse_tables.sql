@@ -9,6 +9,21 @@
 --     (e.g. an order that was never delivered).
 -- =====================================================================
 
+-- The KPI views go first and 04_kpi_views.sql creates them again last. They
+-- are therefore missing, not partly filled, while a build runs or after it fails.
+DROP VIEW IF EXISTS
+    {{warehouse}}.kpi_overview,
+    {{warehouse}}.kpi_by_month,
+    {{warehouse}}.kpi_by_customer_state,
+    {{warehouse}}.kpi_delivery_stages_by_month,
+    {{warehouse}}.kpi_by_route,
+    {{warehouse}}.kpi_by_seller,
+    {{warehouse}}.kpi_by_category,
+    {{warehouse}}.kpi_by_delivery_result,
+    {{warehouse}}.kpi_by_payment_type,
+    {{warehouse}}.kpi_by_order_status,
+    {{warehouse}}.order_measures;
+
 DROP TABLE IF EXISTS {{warehouse}}.fact_reviews;
 DROP TABLE IF EXISTS {{warehouse}}.fact_payments;
 DROP TABLE IF EXISTS {{warehouse}}.fact_order_items;

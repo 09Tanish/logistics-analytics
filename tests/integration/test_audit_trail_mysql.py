@@ -16,8 +16,9 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 
+from helpers import TEST_PREFIX, reset_test_schemas
 from olist_analytics.cleaning import duplicate_row_hash
-from olist_analytics.config import LAYERS, Settings, load_settings
+from olist_analytics.config import Settings, load_settings
 from olist_analytics.db import error_code, make_engine, quote_identifier
 from olist_analytics.ingestion import ingest_directory, init_raw_layer, latest_successful_loads
 from olist_analytics.quality import run_check, staging_checks
@@ -25,8 +26,6 @@ from olist_analytics.schemas import ALL_TABLES
 from olist_analytics.staging import ignored_checks, init_staging_audit, run_staging
 
 pytestmark = pytest.mark.integration
-
-TEST_PREFIX = "olist_test"
 
 # record_issues as created by the previous version (no traceability columns).
 LEGACY_RECORD_ISSUES = """
@@ -62,30 +61,13 @@ def staged(settings: Settings, sample_dir: Path) -> Iterator[Engine]:
             conn.execute(text("SELECT 1"))
     except OperationalError as exc:
         pytest.skip(f"MySQL not reachable: {exc.orig}")
-    _reset(engine, settings)
+    reset_test_schemas(engine, settings)
     init_raw_layer(engine, settings.db, settings.project_root)
     init_staging_audit(engine, settings.db, settings.project_root)
     ingest_directory(engine, settings.db, sample_dir, allow_synthetic=True)
     run_staging(engine, settings.db, settings.project_root)
     yield engine
     engine.dispose()
-
-
-def _reset(engine: Engine, settings: Settings) -> None:
-    assert all(settings.db.schema_for(layer).startswith(TEST_PREFIX) for layer in LAYERS)
-    with engine.begin() as conn:
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
-        for layer in LAYERS:
-            schema = settings.db.schema_for(layer)
-            tables = conn.execute(
-                text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"),
-                {"s": schema},
-            ).scalars()
-            for table in list(tables):
-                conn.execute(
-                    text(f"DROP TABLE {quote_identifier(schema)}.{quote_identifier(table)}")
-                )
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
 
 
 def _names(settings: Settings) -> tuple[str, str]:

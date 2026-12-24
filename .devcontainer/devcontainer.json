@@ -1,0 +1,22 @@
+// Development in the browser with GitHub Codespaces: Python, MySQL 8 and the
+// SYNTHETIC sample in one container. See "Browser set-up" in README.md.
+{
+  "name": "Olist Analytics (synthetic data)",
+  "image": "mcr.microsoft.com/devcontainers/base:3.0.14-ubuntu24.04@sha256:88171bb581e19bbb45db77a16a3a5475e2f9ddce025b044c2e5a69a6a1e24fa1",
+  // The original Olist files stay on your own computer. Whatever .env says,
+  // the pipeline cannot find them here.
+  "containerEnv": { "OLIST_RAW_DATA_DIR": "/nonexistent" },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "sudo service mysql start",
+  "waitFor": "postCreateCommand",
+  // The database is for this container only.
+  "portsAttributes": { "3306": { "label": "MySQL", "onAutoForward": "ignore" } },
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "charliermarsh.ruff"],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}

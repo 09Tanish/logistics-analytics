@@ -80,6 +80,28 @@ def test_tidb_template_grants_exactly_what_the_mysql_template_grants() -> None:
     assert tidb[0] == "CREATE USER 'olist_app'@'%' IDENTIFIED BY '<STRONG_PASSWORD>'"
 
 
+def test_bi_templates_allow_reading_the_warehouse_and_nothing_else() -> None:
+    config = Path(__file__).resolve().parents[1] / "config"
+    mysql, tidb = (
+        split_sql_statements((config / engine / "create_bi_user.example.sql").read_text("utf-8"))
+        for engine in ("mysql", "tidb")
+    )
+    grants = [
+        f"GRANT SELECT, SHOW VIEW ON {schema}.* TO 'olist_bi'@'localhost'"
+        for schema in ("olist_warehouse", "olist_test_warehouse")
+    ]
+    assert mysql == [
+        "CREATE USER IF NOT EXISTS 'olist_bi'@'localhost' IDENTIFIED BY '<BI_PASSWORD>'",
+        "REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'olist_bi'@'localhost'",
+        *grants,
+    ]
+    # No IF NOT EXISTS: an existing account with broader rights must stop the script.
+    assert tidb == [
+        "CREATE USER 'olist_bi'@'%' IDENTIFIED BY '<BI_PASSWORD>'",
+        *(grant.replace("'localhost'", "'%'") for grant in grants),
+    ]
+
+
 def test_grant_templates_keep_real_raw_insert_only() -> None:
     root = Path(__file__).resolve().parents[1]
     app = (root / "config/mysql/create_app_user.example.sql").read_text(encoding="utf-8")

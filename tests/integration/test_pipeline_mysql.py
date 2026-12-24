@@ -16,7 +16,8 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
-from olist_analytics.config import LAYERS, Settings, load_settings
+from helpers import TEST_PREFIX, reset_test_schemas
+from olist_analytics.config import Settings, load_settings
 from olist_analytics.db import make_engine, quote_identifier
 from olist_analytics.ddl import RAW_COLLATION
 from olist_analytics.ingestion import IngestionError, ingest_directory, init_raw_layer
@@ -27,8 +28,6 @@ from olist_analytics.synthetic import MANIFEST_NAME
 from olist_analytics.warehouse import run_warehouse
 
 pytestmark = pytest.mark.integration
-
-TEST_PREFIX = "olist_test"
 
 
 @pytest.fixture(scope="module")
@@ -51,27 +50,9 @@ def engine(settings: Settings) -> Iterator[Engine]:
     eng.dispose()
 
 
-def _reset(engine: Engine, settings: Settings) -> None:
-    """Drop every table in the three test schemas."""
-    assert all(settings.db.schema_for(layer).startswith(TEST_PREFIX) for layer in LAYERS)
-    with engine.begin() as conn:
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
-        for layer in LAYERS:
-            schema = settings.db.schema_for(layer)
-            tables = conn.execute(
-                text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"),
-                {"s": schema},
-            ).scalars()
-            for table in list(tables):
-                conn.execute(
-                    text(f"DROP TABLE {quote_identifier(schema)}.{quote_identifier(table)}")
-                )
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
-
-
 @pytest.fixture
 def fresh(engine: Engine, settings: Settings) -> Engine:
-    _reset(engine, settings)
+    reset_test_schemas(engine, settings)
     init_raw_layer(engine, settings.db, settings.project_root)
     init_staging_audit(engine, settings.db, settings.project_root)
     return engine
