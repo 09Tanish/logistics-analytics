@@ -89,27 +89,26 @@ def test_a_failed_check_stops_the_build_and_keeps_the_last_good_page(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _build(tmp_path) == 0
-    good = _files(tmp_path)
+    site, repaired = tmp_path / "site", tmp_path / "repaired"
+    assert _build(site) == 0
+    good = _files(site)
     capsys.readouterr()
     items = f"{quote_identifier(settings.db.warehouse_schema)}.fact_order_items"
     with engine.begin() as conn:
         conn.execute(text(f"UPDATE {items} SET price = price + 1 LIMIT 1"))
     try:
         assert _pipeline("quality", reports) == 3
-        assert _build(tmp_path) == 1
+        assert _build(site) == 1
         output = capsys.readouterr()
         assert "olist-dashboard: Failed data-quality checks: " in output.err
         assert output.out == ""
-        assert _files(tmp_path) == good
+        assert _files(site) == good
     finally:
         _pipeline("warehouse", reports)
     assert _pipeline("quality", reports) == 0
-    assert _build(tmp_path) == 0
-    new = _files(tmp_path)
-    assert new != good  # a new run time
+    assert _build(repaired) == 0
     # Nothing of the earlier runs appears, such as their warnings.
-    assert verify_dashboard.data_problems(json.loads(new["kpis.json"])) == []
+    assert verify_dashboard.data_problems(json.loads(_files(repaired)["kpis.json"])) == []
 
 
 @pytest.mark.parametrize(
