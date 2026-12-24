@@ -64,6 +64,8 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
           python -m pip install --no-deps --no-build-isolation -e .
       - run: python -m pytest -m "not integration and not real_data"
+        env:
+          OLIST_REQUIRE_BROWSER: "1" # tests of the dashboard in Chrome must not be skipped
 
   windows:
     # A GitHub-hosted runner: useful evidence, but not a test of any real PC.
@@ -144,6 +146,11 @@ jobs:
         run: python scripts/ci/verify_quality_report.py ci-reports --label "${{ matrix.engine }}"
       - name: Verify that every KPI equals the committed report
         run: python scripts/ci/verify_kpis.py --label "${{ matrix.engine }}"
+      # The page stays on the runner: this workflow publishes nothing.
+      - name: Build the dashboard with the read-only account
+        run: olist-dashboard --output "$RUNNER_TEMP/site"
+      - name: Verify the dashboard in Chrome
+        run: python scripts/ci/verify_dashboard.py "$RUNNER_TEMP/site" --label "${{ matrix.engine }}"
       - name: Integration tests
         run: python -m pytest -m "integration and not real_data"
 

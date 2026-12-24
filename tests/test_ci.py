@@ -44,8 +44,16 @@ def test_workflow_pins_actions_and_images_by_digest() -> None:
     assert all(re.search(r"@sha256:[0-9a-f]{64}$", i) for i in images), images
 
 
-def test_workflow_cannot_skip_database_tests() -> None:
+def test_workflow_publishes_nothing() -> None:
+    """The dashboard goes online only after a separate decision."""
+    actions = {name.split("@")[0] for name in re.findall(r"uses: (\S+)", WORKFLOW)}
+    assert actions == {"actions/checkout", "actions/setup-python"}
+    assert not re.search(r"\b(gh|git) ", WORKFLOW)
+
+
+def test_workflow_cannot_skip_database_or_browser_tests() -> None:
     assert 'OLIST_REQUIRE_DB_TESTS: "1"' in WORKFLOW
+    assert 'OLIST_REQUIRE_BROWSER: "1"' in WORKFLOW
     assert "continue-on-error" not in WORKFLOW
     assert "|| true" not in WORKFLOW
 

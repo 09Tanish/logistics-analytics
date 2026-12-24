@@ -73,6 +73,9 @@ docs/reports/*
 !docs/reports/*_synthetic.md
 !docs/reports/*_synthetic.json
 
+# Dashboard built by olist-dashboard
+/site/
+
 # Logs
 logs/*
 !logs/.gitkeep

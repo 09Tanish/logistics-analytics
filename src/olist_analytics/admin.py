@@ -19,16 +19,20 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from dotenv import dotenv_values
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
-from olist_analytics.config import ConfigError, DatabaseSettings, Settings, load_settings
+from olist_analytics.config import (
+    ConfigError,
+    DatabaseSettings,
+    Settings,
+    env_values,
+    load_settings,
+)
 from olist_analytics.db import is_access_denied, make_engine, quote_identifier
 from olist_analytics.grants import ALL_PRIVILEGES, GrantError, SchemaRights, rights_on_schema
 from olist_analytics.ingestion import migrate_raw_layer, raw_layer_status
@@ -89,10 +93,7 @@ def admin_settings(
     environment, then ``.env``. Without a password it prompts (interactive
     terminals only) or raises :class:`AdminError`.
     """
-    file_values = {
-        k: v for k, v in dotenv_values(settings.project_root / ".env").items() if v is not None
-    }
-    values = {**file_values, **(os.environ if environ is None else environ)}
+    values = env_values(settings.project_root / ".env", environ)
     user = values.get("OLIST_DB_ADMIN_USER", DEFAULT_ADMIN_USER).strip() or DEFAULT_ADMIN_USER
     password = values.get("OLIST_DB_ADMIN_PASSWORD", "")
     if not password:

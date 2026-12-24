@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Template: `olist-dashboard` puts the style, the script and the data in. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src '{{style_hash}}'; script-src '{{script_hash}}'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Logistics KPIs of a synthetic sample. All numbers are randomly generated.">
+<title>Logistics dashboard (synthetic data)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23257de0' d='M1 9h3v6H1zm5-4h3v10H6zm5-4h3v14h-3z'/%3E%3C/svg%3E">
+<style>{{style}}</style>
+</head>
+<body>
+<aside class="notice"><strong>Synthetic data.</strong> Randomly generated for testing. The numbers say nothing about the real Olist business.</aside>
+
+<header>
+  <h1>Logistics dashboard</h1>
+  <p id="period"></p>
+  <p id="run"></p>
+</header>
+
+<p id="fallback">The dashboard could not be drawn. It needs a current browser with JavaScript.
+  Its numbers are also in <a href="kpis.json">kpis.json</a>.</p>
+
+<main hidden>
+  <section class="wide plain">
+    <h2 class="visually-hidden">Overview</h2>
+    <dl class="tiles" id="tiles"></dl>
+    <details><summary>Show all totals</summary><div data-table="kpi_overview"></div></details>
+  </section>
+
+  <section>
+    <h2>On-time delivery by month</h2>
+    <p>Delivered orders that arrived by the estimated date, by month of purchase. Each month has only
+      <span data-range="kpi_by_month delivered_orders"></span> deliveries, so chance moves the line a lot.</p>
+    <div data-chart="on-time"></div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_by_month"></div></details>
+  </section>
+
+  <section>
+    <h2>Delivery time by stage</h2>
+    <p>Average days per order, by month of purchase: until the payment is approved, until the carrier
+      has the parcel, and until it is delivered.</p>
+    <div data-chart="stages"></div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_delivery_stages_by_month"></div></details>
+  </section>
+
+  <section>
+    <h2>On-time delivery by customer state</h2>
+    <p>Delivered orders that arrived by the estimated date.</p>
+    <div data-chart="states"></div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_by_customer_state"></div></details>
+  </section>
+
+  <section>
+    <h2>Item value by category</h2>
+    <p>Sum of the item prices in Brazilian reais (R$), without freight.</p>
+    <div data-chart="categories"></div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_by_category"></div></details>
+  </section>
+
+  <section class="wide">
+    <h2>Delivery result and reviews</h2>
+    <p>Delivery compared with the estimated date. Review scores go from 1 (worst) to 5 (best). This
+      sample draws them at random, so they do not depend on the delivery.</p>
+    <div class="pair">
+      <div><h3>Orders</h3><div data-chart="results"></div></div>
+      <div><h3>Average review score</h3><div data-chart="reviews"></div></div>
+    </div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_by_delivery_result"></div></details>
+  </section>
+
+  <section>
+    <h2>Payments by type</h2>
+    <p>Share of the total payment value.</p>
+    <div data-chart="payments"></div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_by_payment_type"></div></details>
+  </section>
+
+  <section>
+    <h2>Orders by status</h2>
+    <p>Share of all orders.</p>
+    <div data-chart="status"></div>
+    <details><summary>Show the numbers</summary><div data-table="kpi_by_order_status"></div></details>
+  </section>
+
+  <section class="wide">
+    <h2>Sellers</h2>
+    <p>All <span data-rows="kpi_by_seller"></span> sellers. Choose a column heading to sort.</p>
+    <div data-table="kpi_by_seller"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Routes</h2>
+    <p>From the seller's to the customer's state. A route has only
+      <span data-range="kpi_by_route orders"></span> orders, so its percentages and averages mean little.</p>
+    <div data-table="kpi_by_route"></div>
+  </section>
+
+  <section>
+    <h2>Data checks</h2>
+    <p>They compare the layers of the pipeline and test keys, dates, amounts and duplicates. If one
+      fails, this page is not built. A warning marks something unusual that the pipeline accepts.</p>
+    <div data-chart="checks"></div>
+    <details><summary>Show the warnings</summary><div data-table="warnings"></div></details>
+  </section>
+
+  <section>
+    <h2>About this page</h2>
+    <p>An end-to-end analytics project. A Python pipeline loads order files in the format of the public
+      Olist dataset into MySQL, cleans them, builds a star schema and calculates these KPIs. The
+      project has no connection to Olist.</p>
+    <ul>
+      <li><a href="https://github.com/09Tanish/logistics-analytics/blob/HEAD/docs/KPIS.md">How every KPI is defined</a></li>
+      <li><a href="https://github.com/09Tanish/logistics-analytics">Source code</a></li>
+      <li><a href="kpis.json">These numbers as a file (JSON)</a></li>
+    </ul>
+  </section>
+</main>
+
+<script type="application/json" id="data">{{data}}</script>
+<script>{{script}}</script>
+</body>
+</html>

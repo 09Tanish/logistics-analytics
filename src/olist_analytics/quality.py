@@ -933,7 +933,7 @@ def _record(engine: Engine, db: DatabaseSettings, report: QualityReport, started
 # ---------------------------------------------------------------- reporting
 def report_to_dict(report: QualityReport) -> dict[str, object]:
     return {
-        "dataset": _dataset_label(report.is_synthetic),
+        "dataset": dataset_label(report.is_synthetic),
         "summary": report.summary,
         "results": [asdict(r) | {"samples": list(r.samples)} for r in report.results],
         "cleaning_audit": [
@@ -949,7 +949,7 @@ def report_to_dict(report: QualityReport) -> dict[str, object]:
     }
 
 
-def _dataset_label(is_synthetic: bool | None) -> str:
+def dataset_label(is_synthetic: bool | None) -> str:
     if is_synthetic is None:
         return "unknown (no staging run)"
     return "SYNTHETIC sample data (not real Olist data)" if is_synthetic else "original Olist data"
@@ -960,7 +960,7 @@ def render_markdown(report: QualityReport) -> str:
     lines = [
         "# Data quality report",
         "",
-        f"**Dataset:** {_dataset_label(report.is_synthetic)}",
+        f"**Dataset:** {dataset_label(report.is_synthetic)}",
         "",
     ]
     if report.is_synthetic:

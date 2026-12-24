@@ -49,6 +49,7 @@ olist-check-sources = "olist_analytics.source_files:main"
 olist-pipeline = "olist_analytics.pipeline:main"
 olist-profile = "olist_analytics.profiling:main"
 olist-admin = "olist_analytics.admin:main"
+olist-dashboard = "olist_analytics.dashboard:main"
 olist-check-repo = "olist_analytics.repo_guard:main"
 
 [tool.setuptools.packages.find]

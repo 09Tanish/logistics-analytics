@@ -28,7 +28,7 @@ from olist_analytics.db import make_engine, quote_identifier, run_sql_file
 from olist_analytics.grants import rights_on_schema
 from olist_analytics.ingestion import ingest_directory, init_raw_layer
 from olist_analytics.staging import init_staging_audit, run_staging
-from olist_analytics.warehouse import WarehouseError, run_warehouse
+from olist_analytics.warehouse import KPI_VIEWS, WarehouseError, run_warehouse
 
 pytestmark = pytest.mark.integration
 
@@ -103,7 +103,7 @@ def _rows(conn: Connection, db: DatabaseSettings, name: str) -> list[Row]:
 
 def _kpis(engine: Engine, db: DatabaseSettings) -> dict[str, dict[tuple[str, ...], Row]]:
     with engine.connect() as conn:
-        return {view: _keyed(view, _rows(conn, db, view)) for view in verify_kpis.kpi_views()}
+        return {view: _keyed(view, _rows(conn, db, view)) for view in KPI_VIEWS}
 
 
 def _keyed(view: str, rows: list[Row]) -> dict[tuple[str, ...], Row]:
