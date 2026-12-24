@@ -134,6 +134,10 @@ def test_env_example_lists_every_setting(project_root: Path) -> None:
         "OLIST_DB_WAREHOUSE_SCHEMA",
         "OLIST_REPORTS_DIR",
         "OLIST_DB_SSL_CA",
+        "OLIST_DB_ADMIN_USER",
+        "OLIST_DB_ADMIN_PASSWORD",
+        "OLIST_DB_BI_USER",
+        "OLIST_DB_BI_PASSWORD",
     ):
         assert f"{key}=" in template, key
     assert "OLIST_DB_DW_SCHEMA" not in template  # replaced by the three-layer settings

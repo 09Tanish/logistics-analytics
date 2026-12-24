@@ -2,33 +2,26 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
+import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
-from types import ModuleType
 
 import pymysql
 import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from helpers import load_ci_script
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 REPORTS = ROOT / "docs" / "reports"
-
-
-def _script(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "ci" / f"{name}.py")
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 # ---------------------------------------------------------------- workflow
@@ -57,16 +50,87 @@ def test_workflow_cannot_skip_database_tests() -> None:
     assert "|| true" not in WORKFLOW
 
 
+def test_the_final_check_covers_every_job() -> None:
+    jobs = re.findall(r"^  ([\w-]+):\n(?:    #.*\n)*    name:", WORKFLOW, re.M)
+    assert jobs.pop() == "ci-passed"
+    needs = re.search(r"needs: \[(.+)\]", WORKFLOW)
+    assert needs is not None
+    assert needs.group(1).split(", ") == jobs
+    assert re.findall(r"needs\.([\w-]+)\.result == 'success'", WORKFLOW) == jobs
+
+
+def test_workflow_verifies_what_it_downloads() -> None:
+    assert WORKFLOW.count("curl ") == WORKFLOW.count("| sha256sum --check") == 1
+
+
+# ---------------------------------------------------------------- development container
+def test_container_is_pinned_and_cannot_find_original_data() -> None:
+    text = (ROOT / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
+    config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+    assert re.search(r":[\w.-]+@sha256:[0-9a-f]{64}$", config["image"])
+    assert config["containerEnv"] == {"OLIST_RAW_DATA_DIR": "/nonexistent"}
+    assert config["portsAttributes"]["3306"]["onAutoForward"] == "ignore"
+    assert "secrets" not in config
+    assert "forwardPorts" not in config
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The container set-up runs on Linux only")
+@pytest.mark.parametrize(
+    ("existing", "goes_on"),
+    [
+        ({}, True),
+        ({".env": "OLIST_ENV=cloud\nOLIST_DB_PASSWORD=generated\n"}, True),  # a rebuild
+        ({".env": "OLIST_ENV=local\nOLIST_DB_PASSWORD=mine\n"}, False),
+        ({".env": "OLIST_DB_PASSWORD=mine\n"}, False),
+        ({".venv/Scripts/python.exe": "a Windows environment"}, False),
+    ],
+)
+def test_container_setup_never_changes_your_own_setup(
+    tmp_path: Path, existing: dict[str, str], goes_on: bool
+) -> None:
+    """Someone may open their own clone in the container, with their own database's .env."""
+    folder, stand_ins = tmp_path / ".devcontainer", tmp_path / "bin"
+    folder.mkdir()
+    stand_ins.mkdir()
+    shutil.copy(ROOT / ".devcontainer" / "setup.sh", folder)
+    sudo = stand_ins / "sudo"  # the first real step; the test must not install anything
+    sudo.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+    sudo.chmod(0o755)
+    for name, content in existing.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    before = _files(tmp_path)
+    result = subprocess.run(  # noqa: S603 - fixed command, no shell
+        ["bash", str(folder / "setup.sh")],  # noqa: S607
+        env={"PATH": f"{stand_ins}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == (99 if goes_on else 1), result.stderr
+    assert ("Nothing was changed" in result.stderr) is not goes_on
+    assert _files(tmp_path) == before
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
 # ---------------------------------------------------------------- lockfile
 def test_locked_installs_accept_only_prebuilt_wheels() -> None:
     """Building a source archive would fetch build tools that are not pinned or hashed."""
     found = 0
-    for name in (".github/workflows/ci.yml", "README.md", "scripts/windows/setup_dev.ps1"):
+    for name in (
+        ".github/workflows/ci.yml",
+        ".devcontainer/setup.sh",
+        "README.md",
+        "scripts/windows/setup_dev.ps1",
+    ):
         for line in (ROOT / name).read_text(encoding="utf-8").splitlines():
             if "--require-hashes" in line:
                 found += 1
                 assert "--only-binary=:all:" in line, f"{name}: {line.strip()}"
-    assert found == 5
+    assert found == 6
 
 
 def _requirements(name: str) -> list[Requirement]:
@@ -113,7 +177,7 @@ def test_lockfile_satisfies_every_requirement(python: str, platform: str) -> Non
 def test_provisioning_refuses_servers_that_may_hold_real_data(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    script = _script("provision_database")
+    script = load_ci_script("provision_database")
 
     def never(*args: object) -> None:
         raise AssertionError("must not connect")
@@ -150,7 +214,7 @@ FRESH_TIDB = ["INFORMATION_SCHEMA", "METRICS_SCHEMA", "mysql", "PERFORMANCE_SCHE
 
 @pytest.mark.parametrize("schemas", [FRESH_MYSQL, FRESH_TIDB], ids=["mysql", "tidb"])
 def test_provisioning_accepts_an_unused_server(schemas: list[str]) -> None:
-    _script("provision_database").assert_disposable(FakeCursor(schemas, [], []))
+    load_ci_script("provision_database").assert_disposable(FakeCursor(schemas, [], []))
 
 
 @pytest.mark.parametrize(
@@ -162,12 +226,13 @@ def test_provisioning_accepts_an_unused_server(schemas: list[str]) -> None:
         (["shop"], [], []),  # somebody else's data
         ([], ["orders"], []),
         ([], [], ["olist_app"]),  # would keep its old password
+        ([], [], ["olist_bi"]),
     ],
 )
 def test_provisioning_refuses_a_server_in_use(
     extra_schemas: list[str], test_tables: list[str], accounts: list[str]
 ) -> None:
-    script = _script("provision_database")
+    script = load_ci_script("provision_database")
     cursor = FakeCursor([*FRESH_TIDB, *extra_schemas], test_tables, accounts)
     with pytest.raises(script.ProvisionError, match="refusing to provision"):
         script.assert_disposable(cursor)
@@ -176,7 +241,7 @@ def test_provisioning_refuses_a_server_in_use(
 def test_provisioning_never_changes_an_existing_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    script = _script("provision_database")
+    script = load_ci_script("provision_database")
     monkeypatch.setenv("OLIST_DISPOSABLE_DB", "1")
     monkeypatch.delenv("GITHUB_ENV", raising=False)
     monkeypatch.setattr(script, "provision", lambda *args: {"KEY": "generated"})
@@ -204,7 +269,7 @@ def test_provisioning_never_changes_an_existing_file(
 def test_provisioning_errors_never_show_a_password(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    script = _script("provision_database")
+    script = load_ci_script("provision_database")
     generated = "generated-" + "value"
 
     class Broken(FakeCursor):
@@ -240,12 +305,12 @@ def test_provisioning_errors_never_show_a_password(
     monkeypatch.setenv("GITHUB_ACTIONS", "true")  # masked before the first statement
     assert script.main(["--port", "3306", "--env-file", str(tmp_path / "env")]) == 1
     output = capsys.readouterr()
-    assert output.out == f"::add-mask::{generated}\n" * 2
+    assert output.out == f"::add-mask::{generated}\n" * 3
     assert generated not in output.err
 
 
 def test_report_verification_accepts_only_the_expected_report(tmp_path: Path) -> None:
-    problems = _script("verify_quality_report").problems
+    problems = load_ci_script("verify_quality_report").problems
     assert problems(tmp_path) == [
         f"{tmp_path / 'data_quality_report_synthetic.json'} does not exist"
     ]

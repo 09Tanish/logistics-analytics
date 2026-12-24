@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from helpers import load_ci_script
 from olist_analytics.cleaning import RULES
 from olist_analytics.quality import all_checks
 from olist_analytics.warehouse import WAREHOUSE_TABLES
@@ -36,6 +37,20 @@ def test_dimensional_model_lists_every_warehouse_table() -> None:
     text = _read("DIMENSIONAL_MODEL.md")
     for table in WAREHOUSE_TABLES:
         assert f"`{table}`" in text, table
+
+
+def test_every_kpi_view_and_column_is_documented() -> None:
+    """The committed report shows what the database returns: CI compares the two."""
+    text = _read("KPIS.md")
+    sections = _read("reports/kpi_report_synthetic.md").split("\n## ")[1:]
+    views = [section.split("`")[1] for section in sections]
+    assert views == load_ci_script("verify_kpis").kpi_views()
+    for view, section in zip(views, sections, strict=True):
+        table = [line.strip("| ") for line in section.splitlines() if line.startswith("|")]
+        overview = view == "kpi_overview"  # one KPI per line
+        columns = [row.split(" | ")[0] for row in table[2:]] if overview else table[0].split(" | ")
+        missing = [name for name in (view, *columns) if f"`{name}`" not in text]
+        assert not missing, f"{view}: {missing}"
 
 
 def test_data_quality_doc_matches_catalogue_size() -> None:

@@ -4,7 +4,7 @@
     olist-pipeline profile   [--source DIR]     profile the CSV files (no database)
     olist-pipeline ingest    [--source DIR]     load CSVs into the raw layer
     olist-pipeline stage                        rebuild staging from the latest raw loads
-    olist-pipeline warehouse                    rebuild the warehouse star schema
+    olist-pipeline warehouse                    rebuild the star schema and the KPI views
     olist-pipeline quality                      run all data-quality checks + report
     olist-pipeline run       [--source DIR]     init-db, ingest, stage, warehouse, quality
 

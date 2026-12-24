@@ -20,11 +20,12 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import OperationalError
 
+from helpers import TEST_PREFIX, assert_denied, reset_test_schemas
 from olist_analytics.admin import AdminError, admin_settings, check_raw_permissions
-from olist_analytics.config import LAYERS, Settings, load_settings
-from olist_analytics.db import is_access_denied, make_engine, quote_identifier
+from olist_analytics.config import Settings, load_settings
+from olist_analytics.db import make_engine, quote_identifier
 from olist_analytics.ddl import RAW_COLLATION, all_raw_table_ddl
 from olist_analytics.ingestion import (
     IngestionError,
@@ -35,8 +36,6 @@ from olist_analytics.ingestion import (
 from olist_analytics.schemas import ALL_TABLES
 
 pytestmark = pytest.mark.integration
-
-TEST_PREFIX = "olist_test"
 
 
 @pytest.fixture(scope="module")
@@ -86,29 +85,6 @@ def _real_raw_ready(engine: Engine, settings: Settings) -> None:
         pytest.skip("The real raw layer has not been created yet (run olist-admin migrate).")
 
 
-def _reset_test_schemas(engine: Engine, settings: Settings) -> None:
-    assert all(settings.db.schema_for(layer).startswith(TEST_PREFIX) for layer in LAYERS)
-    with engine.begin() as conn:
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
-        for layer in LAYERS:
-            schema = settings.db.schema_for(layer)
-            tables = conn.execute(
-                text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"),
-                {"s": schema},
-            ).scalars()
-            for table in list(tables):
-                conn.execute(
-                    text(f"DROP TABLE {quote_identifier(schema)}.{quote_identifier(table)}")
-                )
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
-
-
-def _assert_denied(engine: Engine, statement: str) -> None:
-    with pytest.raises(DBAPIError) as info, engine.begin() as conn:
-        conn.execute(text(statement))
-    assert is_access_denied(info.value), f"{statement}: {info.value}"
-
-
 def _contents(engine: Engine, *tables: str) -> list[list[str]]:
     """Every row of every table, in a stable order (CHECKSUM TABLE is MySQL-only)."""
     with engine.connect() as conn:
@@ -151,8 +127,8 @@ def test_real_raw_update_and_delete_are_denied(
     assert {"etl_load_log", "etl_load_rejects"} | {t.name for t in ALL_TABLES} <= set(columns)
     for table, column in columns.items():
         target = f"{raw}.{quote_identifier(table)}"
-        _assert_denied(real_engine, f"UPDATE {target} SET {column} = {column} WHERE 1 = 0")
-        _assert_denied(real_engine, f"DELETE FROM {target} WHERE 1 = 0")
+        assert_denied(real_engine, f"UPDATE {target} SET {column} = {column} WHERE 1 = 0")
+        assert_denied(real_engine, f"DELETE FROM {target} WHERE 1 = 0")
 
 
 def test_init_on_ready_real_raw_runs_no_ddl(real_engine: Engine, real_settings: Settings) -> None:
@@ -218,7 +194,7 @@ def test_production_grants_block_every_destructive_statement(
         f"DROP DATABASE {raw}",
         f"GRANT UPDATE ON {raw}.* TO CURRENT_USER()",
     ):
-        _assert_denied(real_engine, statement)
+        assert_denied(real_engine, statement)
     assert _contents(real_engine, log_table, sellers) == before
 
 
@@ -228,7 +204,7 @@ def test_production_grants_block_every_destructive_statement(
 def test_ingestion_works_insert_only_but_raw_rows_cannot_change(
     test_engine: Engine, test_settings: Settings, sample_dir: Path
 ) -> None:
-    _reset_test_schemas(test_engine, test_settings)
+    reset_test_schemas(test_engine, test_settings)
     init_raw_layer(test_engine, test_settings.db, test_settings.project_root)
     results = ingest_directory(test_engine, test_settings.db, sample_dir, allow_synthetic=True)
     assert all(r.status == "succeeded" for r in results)
@@ -240,12 +216,12 @@ def test_ingestion_works_insert_only_but_raw_rows_cannot_change(
     before = _contents(test_engine, f"{raw}.sellers", f"{raw}.etl_load_log")
     assert [len(rows) for rows in before] == [25, 2 * len(ALL_TABLES)]
 
-    _assert_denied(test_engine, f"UPDATE {raw}.sellers SET seller_city = 'changed'")
-    _assert_denied(test_engine, f"DELETE FROM {raw}.sellers")
-    _assert_denied(test_engine, f"UPDATE {raw}.etl_load_log SET status = 'failed'")
-    _assert_denied(test_engine, f"DELETE FROM {raw}.etl_load_log")
-    _assert_denied(test_engine, f"ALTER TABLE {raw}.sellers ADD COLUMN extra INT")
-    _assert_denied(test_engine, f"CREATE INDEX ix_city ON {raw}.sellers (seller_city)")
+    assert_denied(test_engine, f"UPDATE {raw}.sellers SET seller_city = 'changed'")
+    assert_denied(test_engine, f"DELETE FROM {raw}.sellers")
+    assert_denied(test_engine, f"UPDATE {raw}.etl_load_log SET status = 'failed'")
+    assert_denied(test_engine, f"DELETE FROM {raw}.etl_load_log")
+    assert_denied(test_engine, f"ALTER TABLE {raw}.sellers ADD COLUMN extra INT")
+    assert_denied(test_engine, f"CREATE INDEX ix_city ON {raw}.sellers (seller_city)")
 
     assert _contents(test_engine, f"{raw}.sellers", f"{raw}.etl_load_log") == before
     report = check_raw_permissions(test_engine, test_settings.db, test_schema=True)
@@ -255,7 +231,7 @@ def test_ingestion_works_insert_only_but_raw_rows_cannot_change(
 def test_legacy_collation_needs_the_administrator(
     test_engine: Engine, test_settings: Settings
 ) -> None:
-    _reset_test_schemas(test_engine, test_settings)
+    reset_test_schemas(test_engine, test_settings)
     init_raw_layer(test_engine, test_settings.db, test_settings.project_root)
     raw = quote_identifier(test_settings.db.raw_schema)
     legacy = next(s for s in all_raw_table_ddl(test_settings.db.raw_schema) if ".`sellers`" in s)

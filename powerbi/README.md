@@ -8,4 +8,4 @@ Power BI assets, built on Windows in Phase 7.
   (`measures.md`), a theme (`theme.json`) and connection notes for the MySQL
   connector.
 - Use a **read-only** MySQL account for Power BI (see
-  `config/mysql/create_app_user.example.sql`).
+  `config/mysql/create_bi_user.example.sql`).

@@ -4,8 +4,7 @@ The warehouse layer is a star schema built from the staging layer by
 `sql/warehouse/*.sql` (`olist-pipeline warehouse`). It is fully rebuilt on each
 run. Column details are in [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
 
-> **Scope.** Phase 1 delivers the model and its loading. The analytical SQL
-> (KPIs, views, reports) belongs to Phase 2 and is **not** implemented here.
+The KPI views built on this model are described in [KPIS.md](KPIS.md).
 
 ## Diagram
 
@@ -105,7 +104,7 @@ original files (see the Phase 1 audit). They are not business findings.
 ## Rebuild and verification
 
 ```text
-olist-pipeline warehouse   # drop + create + load (3 scripts)
+olist-pipeline warehouse   # drop + create + load, then the KPI views (4 scripts)
 olist-pipeline quality     # includes 17 warehouse checks
 ```
 

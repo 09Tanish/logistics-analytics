@@ -10,12 +10,10 @@ It covers:
 - **SQL analytics**: logistics and business KPIs exposed as views.
 - **Power BI**: dashboards on top of the warehouse views.
 
-> **Status: Phase 1 (foundation and data engineering).** Phase 1 delivers the
-> repository foundation, plus profiling, the three-layer MySQL pipeline
-> (raw → staging → warehouse), cleaning with an audit trail, the
-> data-quality framework and the dimensional model. Analytical SQL
-> (Phase 2) and the dashboards come later.
-> See [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md).
+> **Status: Phase 2 (KPIs and cloud access) has started.** Done: the three-layer
+> MySQL pipeline with cleaning, audit trail, data-quality checks and star schema
+> (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), and the KPI
+> views ([docs/KPIS.md](docs/KPIS.md)). Dashboards come next.
 
 ## Architecture
 
@@ -31,9 +29,9 @@ It covers:
                 ▼  cleaning rules, issues, quarantine, reconciliation
  MySQL  olist_staging    typed, keyed, standardised tables + run/DQ audit
                 ▼  SQL transforms
- MySQL  olist_warehouse  star schema (4 dimensions, 4 facts)
+ MySQL  olist_warehouse  star schema (4 dimensions, 4 facts) + 10 KPI views
                 ▼
- data-quality checks on all layers ─► reports/  ;  Power BI Desktop (later phase)
+ data-quality checks on all layers ─► reports/  ;  dashboards (later phase)
 ```
 
 Synthetic data and tests use separate schemas (`olist_test_raw`,
@@ -42,6 +40,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ## Repository layout
 
 ```
+├── .devcontainer/         browser development with GitHub Codespaces
 ├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB
 ├── config/                account templates for MySQL and TiDB (no secrets)
 ├── data/
@@ -50,19 +49,19 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 │   ├── exports/           CSV exports for BI fallback (git-ignored)
 │   └── sample/            SYNTHETIC test data (committed, clearly labelled)
 ├── docs/                  dataset, data engineering, cleaning rules, data
-│   │                      quality, data dictionary, dimensional model
+│   │                      quality, data dictionary, dimensional model, KPIs
 │   └── reports/           example reports from the SYNTHETIC sample
 ├── notebooks/             exploratory analysis (later phase)
 ├── powerbi/               Power BI templates and DAX docs (later phase)
 ├── scripts/
 │   ├── ci/                provision a throwaway test database, verify reports
-│   ├── cloud/             disposable Linux dev DB set-up
+│   ├── cloud/             disposable development database on Linux
 │   └── windows/           PowerShell set-up for local development
 ├── sql/
 │   ├── setup/             schema creation (run once as admin)
 │   ├── raw/               load-audit tables (raw tables come from ddl.py)
 │   ├── staging/           staging and audit tables
-│   └── warehouse/         star-schema tables and loads
+│   └── warehouse/         star-schema tables, loads and KPI views
 ├── src/olist_analytics/   Python package
 │   ├── config.py          typed settings from .env / environment
 │   ├── db.py              engine factory, SQL rendering, bulk insert
@@ -75,7 +74,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 │   ├── ingestion.py       files → raw layer (idempotent, audited)
 │   ├── cleaning.py        cleaning rules (pure pandas)
 │   ├── staging.py         raw → staging, issues, quarantine, audit
-│   ├── warehouse.py       staging → star schema
+│   ├── warehouse.py       staging → star schema and KPI views
 │   ├── quality.py         data-quality checks and reports
 │   ├── pipeline.py        `olist-pipeline` CLI
 │   └── logging_utils.py
@@ -92,6 +91,31 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 | MySQL Server | 8.0+ | with MySQL Workbench for admin tasks |
 | Power BI Desktop | latest | Windows only; needs the MySQL connector (later phase) |
 | Git | any recent | |
+
+## Browser set-up (GitHub Codespaces, synthetic data only)
+
+Nothing to install: the container has Python, MySQL 8 and the synthetic sample.
+
+1. On GitHub, choose **Code → Codespaces → Create codespace**. The editor opens
+   when `.devcontainer/setup.sh` has finished. It generates the database
+   passwords and stores them in the codespace's own `.env`.
+2. In the terminal:
+   ```bash
+   .venv/bin/python scripts/ci/verify_kpis.py    # the KPIs equal the committed report
+   .venv/bin/python -m pytest                    # all tests, including MySQL
+   ```
+   The tests empty the test schemas. Load the sample again with
+   `.venv/bin/olist-pipeline run --sample --schema-prefix olist_test`.
+
+**Never upload the original Olist files to a codespace.** The pipeline would not
+find them: `OLIST_RAW_DATA_DIR` points to a folder that does not exist there.
+
+**Cost.** A personal GitHub account has 120 core-hours and 15 GB-months of storage
+free each month, which is 60 hours on the 2-core machine. Without a payment method
+GitHub stops codespaces when that is used up; with one, set a $0 Codespaces budget
+that stops usage. A codespace stops by itself after 30 minutes without activity.
+GitHub deletes it after 30 unused days, so push your work.
+See [GitHub's billing page](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces).
 
 ## Windows set-up (local, full dataset)
 
@@ -127,7 +151,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
    olist-pipeline run                                       # original data
    ```
 
-## Cloud / Linux set-up (synthetic data only)
+## Linux set-up (synthetic data only)
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -149,8 +173,10 @@ only**. It uses no secrets and no cloud services:
   running `scripts\windows\setup_dev.ps1`;
 - on MySQL 8.0, MySQL 8.4, TiDB 7.5 and TiDB 8.5: the account templates,
   `olist-admin migrate`, the insert-only check, the full pipeline, all 156
-  data-quality checks (the report must be byte-identical to the committed
-  one) and the integration tests. A skipped database test fails the job.
+  data-quality checks, every KPI view (both reports must be byte-identical to
+  the committed ones) and the integration tests. A skipped database test fails
+  the job;
+- the Codespaces container: its set-up script and the integration tests in it.
 
 Dependencies are installed from `requirements.lock`, which pins every version
 and hash for Python 3.11 – 3.13 on Windows and Linux. Only prebuilt wheels are
@@ -165,7 +191,7 @@ regenerate it is at the top of `requirements.in`.
 | `olist-check-sources [DIR]` | Validate CSV headers against the contract |
 | `olist-generate-sample` | Regenerate the synthetic sample (byte-identical) |
 | `olist-pipeline profile` | Profile the nine files (Markdown + JSON report) |
-| `olist-pipeline run` | Load raw → staging → warehouse, then run the data-quality checks |
+| `olist-pipeline run` | Load raw → staging → warehouse with its KPI views, then run the data-quality checks |
 | `olist-pipeline <step>` | Run one step: `init-db`, `ingest`, `stage`, `warehouse` or `quality` |
 | `olist-admin migrate` | Administrator: create or migrate the raw tables |
 | `olist-admin check-permissions` | Verify the pipeline user cannot change raw records |
@@ -201,9 +227,10 @@ regenerate it is at the top of `requirements.in`.
 - **Least privilege.** The pipeline user only has rights on the project
   schemas (three real, three test). In the raw schema it can only SELECT and
   INSERT, so raw source records can never be updated or deleted. Schema
-  changes run under a separate administrator account (`olist-admin migrate`),
-  and Power BI can use a separate read-only user. See
-  [Database permissions](docs/DATA_ENGINEERING.md#database-permissions).
+  changes run under a separate administrator account (`olist-admin migrate`).
+  Dashboards use a third, read-only account that is only granted the warehouse. See
+  [Database permissions](docs/DATA_ENGINEERING.md#database-permissions), and
+  [TiDB](docs/DATA_ENGINEERING.md#tidb) for its limits on that database.
 - **Reports from real data stay local.** `reports/` is git-ignored. Only the
   synthetic example reports in `docs/reports/` are committed.
 - **Safe identifiers.** Schema names are validated before they are used in
@@ -214,8 +241,9 @@ regenerate it is at the top of `requirements.in`.
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Environment inspection and plan | ✅ |
-| 1 | Project foundation; profiling, raw/staging/warehouse layers, cleaning, data quality, dimensional model | ✅ (pending review) |
-| 2 | Analytical SQL: logistics and business KPIs on the warehouse | ⏳ |
+| 1 | Project foundation; profiling, raw/staging/warehouse layers, cleaning, data quality, dimensional model | ✅ |
+| 2 | KPI views, read-only account and browser development | ✅ |
+| 2 | Web dashboard on synthetic data, then a cloud database | ⏳ |
 | later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
 
 ## Dataset attribution and licence

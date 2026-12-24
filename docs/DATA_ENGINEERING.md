@@ -7,6 +7,7 @@ MySQL 8. Related documents:
 - [DATA_QUALITY.md](DATA_QUALITY.md): the data-quality framework
 - [DATA_DICTIONARY.md](DATA_DICTIONARY.md): every table and column
 - [DIMENSIONAL_MODEL.md](DIMENSIONAL_MODEL.md): facts, dimensions, grain and cardinality
+- [KPIS.md](KPIS.md): the KPI views and what their columns mean
 - [DATASET.md](DATASET.md): the source files, licence and handling rules
 
 ## Architecture
@@ -32,6 +33,7 @@ MySQL 8. Related documents:
                 ▼
  olist_warehouse  star schema: dim_date, dim_customer, dim_seller, dim_product,
                   fact_orders, fact_order_items, fact_payments, fact_reviews
+                  + 10 KPI views (kpi_*)
                 │
                 └─ quality.py: 156 checks on all three layers
                                ─► reports/data_quality_report.md / .json
@@ -43,7 +45,7 @@ MySQL 8. Related documents:
 |---|---|---|---|
 | `olist_raw` | Faithful, replayable copy of each file plus the load audit | `ingest` | Never: loads are appended as new batches (`_load_id`) |
 | `olist_staging` | Cleaned and typed data, issues, quarantine, run/DQ audit | `stage`, `quality` | Data tables on every `stage` run; audit tables are kept |
-| `olist_warehouse` | Star schema for analysis and Power BI | `warehouse` | On every `warehouse` run |
+| `olist_warehouse` | Star schema and KPI views for analysis and dashboards | `warehouse` | On every `warehouse` run |
 | `olist_test_raw`, `olist_test_staging`, `olist_test_warehouse` | The same three layers for the **synthetic** sample and the integration tests | `--schema-prefix olist_test`, pytest | As above |
 
 Schema names come from `.env` (`OLIST_DB_RAW_SCHEMA`,
@@ -88,7 +90,7 @@ olist-pipeline <command> [--source DIR | --sample] [--schema-prefix P]
 | `init-db` | Check that the raw layer is ready (no DDL when it is) and create the persistent staging audit tables (idempotent) |
 | `ingest` | Load the files into the raw layer |
 | `stage` | Rebuild staging from the latest successful raw loads |
-| `warehouse` | Rebuild the star schema from staging |
+| `warehouse` | Rebuild the star schema and the KPI views from staging |
 | `quality` | Run all checks, store the results, write the report |
 | `run` | `init-db` → `ingest` → `stage` → `warehouse` → `quality` |
 
@@ -158,12 +160,13 @@ compatibility with logs written by earlier versions but is no longer used.
 
 ## Database permissions
 
-Two MySQL accounts with separate duties:
+Three MySQL accounts with separate duties:
 
 | Account | Template | Used by | Raw schema | Staging / warehouse |
 |---|---|---|---|---|
 | `olist_admin` | `config/mysql/create_admin_user.example.sql` | `olist-admin migrate` (schema set-up and migrations) | full table-level DDL and DML | full |
 | `olist_app` | `config/mysql/create_app_user.example.sql` | `olist-pipeline`, tests | **SELECT, INSERT only** | full (rebuilt every run) |
+| `olist_bi` (optional) | `config/mysql/create_bi_user.example.sql` | dashboards and reports | none | staging none, warehouse **SELECT only** |
 
 - The pipeline user can **never UPDATE, DELETE, TRUNCATE, ALTER or DROP** raw
   source records or the raw load log. It can only append new loads, reject
@@ -171,10 +174,12 @@ Two MySQL accounts with separate duties:
 - In the disposable test raw schema `olist_test_raw` the pipeline user also
   has `CREATE`, `DROP` and `REFERENCES`, so the tests can create and reset
   their tables. Rows there are insert-only too (no UPDATE, DELETE or ALTER).
-- Neither account has global privileges or `GRANT OPTION`, and neither can
+- No account has global privileges or `GRANT OPTION`, and none can
   create or drop schemas. Schemas are created by `root` with
   `sql/setup/01_create_schemas.sql`.
-- Both templates are safe to re-run. `REVOKE IF EXISTS` (MySQL 8.0.30+)
+- The KPI views run with the rights of the account that reads them
+  (`SQL SECURITY INVOKER`), so a view never shows more than its reader may read.
+- The templates are safe to re-run. `REVOKE IF EXISTS` (MySQL 8.0.30+)
   removes the broader raw rights that earlier versions of the app template
   granted.
 
@@ -215,8 +220,9 @@ If the pipeline finds missing raw tables or a wrong collation, it stops with
 the schema itself. Any later change to raw table structure goes the same way:
 edit the DDL (`ddl.py`, `sql/raw/`), then run `olist-admin migrate`.
 
-On the cloud development database, `scripts/cloud/setup_mysql_dev.sh` does
-all four steps; it stores both generated passwords in the git-ignored `.env`.
+In a Codespace or on a Linux development machine,
+`scripts/cloud/setup_mysql_dev.sh` does steps 1 to 3 and also creates
+`olist_bi`; it stores the generated passwords in the git-ignored `.env`.
 
 ## TiDB
 
@@ -226,11 +232,12 @@ What differs:
 
 | Topic | On TiDB |
 |---|---|
-| Pipeline account | Use `config/tidb/create_app_user.example.sql`: TiDB has no `REVOKE IF EXISTS`. It creates a new account only and stops if the account exists. |
+| Pipeline and read-only account | Use the templates in `config/tidb`. TiDB has no `REVOKE IF EXISTS`, and its `REVOKE ALL PRIVILEGES` leaves schema and table rights in place. So these templates create new accounts only and stop if the account exists. |
 | Administrator account | `config/mysql/create_admin_user.example.sql` works; change `'localhost'` to the host you connect from. |
 | CHECK constraints | Ignored by default. An administrator enables them with `SET GLOBAL tidb_enable_check_constraint = ON` **before** the staging tables are built. Otherwise `olist-pipeline stage` logs a warning that names every ignored constraint. |
 | SQL to avoid | `JSON_TABLE`, the collation `utf8mb4_0900_as_cs`, `CHECKSUM TABLE`, and aggregates inside the recursive part of a CTE. |
-| Row counts (8.5) | An account can run `SELECT COUNT(*)` on tables it has no rights on. Column values stay protected. |
+| Averages | Divide totals instead of using `AVG()`. TiDB rounds the average once before `ROUND()` does, so the last digit can differ from MySQL. |
+| Account rights (8.5) | **Do not rely on them to keep data secret.** TiDB 8.5.8 answers some counting queries on tables that an account may not read, and enough of these can reveal values. Store nothing on such a server that any of its accounts must not see. MySQL 8.0, MySQL 8.4 and TiDB 7.5 refuse these queries. |
 
 `OLIST_DISPOSABLE_DB=1` tells `scripts/ci/provision_database.py` and one
 destructive permission test that the server is a throwaway. **Never set it on
@@ -258,7 +265,8 @@ warehouse) and sum reconciliation.
 
 ## Step F: warehouse
 
-See [DIMENSIONAL_MODEL.md](DIMENSIONAL_MODEL.md). Analytical queries are Phase 2.
+See [DIMENSIONAL_MODEL.md](DIMENSIONAL_MODEL.md) for the star schema and
+[KPIS.md](KPIS.md) for the KPI views on top of it.
 
 ## Windows instructions (original dataset)
 
@@ -269,7 +277,8 @@ environment, MySQL 8, `.env` with `OLIST_DB_PASSWORD` and
 1. **Create the schemas and accounts** (MySQL Workbench, as `root`). Run
    `sql\setup\01_create_schemas.sql`, then
    `config\mysql\create_admin_user.example.sql` and
-   `config\mysql\create_app_user.example.sql`, each with its own strong
+   `config\mysql\create_app_user.example.sql` (and, for a dashboard,
+   `config\mysql\create_bi_user.example.sql`), each with its own strong
    password (do not save the edited copies in the repository). All scripts
    are safe to re-run. They cover the three project schemas and the three
    `olist_test_*` schemas. If an earlier version created `olist_dw`, it is
