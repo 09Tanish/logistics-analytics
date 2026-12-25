@@ -1,6 +1,6 @@
 """KPI views and the read-only account, on SYNTHETIC data in the ``olist_test_*`` schemas.
 
-``_expected`` recalculates every view in plain Python, with exact fractions, from
+``kpi_model`` recalculates every view in plain Python, with exact fractions, from
 the timestamps, items, payments and reviews in the star schema. It shares no SQL
 and no rounding with the views.
 """
@@ -8,35 +8,34 @@ and no rounding with the views.
 from __future__ import annotations
 
 import os
-from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from decimal import Decimal
-from fractions import Fraction
-from itertools import pairwise
+from itertools import combinations_with_replacement
 from pathlib import Path
-from typing import Any
 
 import pytest
 from dotenv import dotenv_values
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import OperationalError
 
+import kpi_model
 from helpers import TEST_PREFIX, assert_denied, load_ci_script, reset_test_schemas
+from kpi_model import Facts, Row
 from olist_analytics.config import DatabaseSettings, Settings, load_settings
 from olist_analytics.db import make_engine, quote_identifier, run_sql_file
 from olist_analytics.grants import rights_on_schema
 from olist_analytics.ingestion import ingest_directory, init_raw_layer
+from olist_analytics.kpi_ranges import range_queries
 from olist_analytics.staging import init_staging_audit, run_staging
-from olist_analytics.warehouse import KPI_VIEWS, WarehouseError, run_warehouse
+from olist_analytics.warehouse import DETAIL_VIEWS, KPI_VIEWS, WarehouseError, run_warehouse
 
 pytestmark = pytest.mark.integration
 
-Row = dict[str, Any]
 verify_kpis = load_ci_script("verify_kpis")
 verify_server_rules = load_ci_script("verify_server_rules")
 
-# The columns that identify a row. A new view must be added here and to _expected.
+# The columns that identify a row. A new view must be added here and to kpi_model.
 KEYS = {
     "kpi_overview": (),
     "kpi_by_month": ("calendar_month",),
@@ -113,214 +112,42 @@ def _keyed(view: str, rows: list[Row]) -> dict[tuple[str, ...], Row]:
     return keyed
 
 
-# ---------------------------------------------------------------- recalculation
-def _divide(total: Any, count: Any, places: int) -> Decimal | None:
-    """``total / count`` rounded half up, or None if there is nothing to divide by."""
-    if not count:
-        return None
-    exact = Fraction(total) / Fraction(count) * 10**places
-    nearest = int(abs(exact) + Fraction(1, 2))
-    return Decimal(nearest if exact >= 0 else -nearest).scaleb(-places)
-
-
-def _mean(values: Iterable[Any], places: int = 2) -> Decimal | None:
-    known = [value for value in values if value is not None]
-    return _divide(sum(known), len(known), places)
-
-
-def _groups(records: Iterable[Row], key: Callable[[Row], Any]) -> list[tuple[Any, list[Row]]]:
-    groups: dict[Any, list[Row]] = defaultdict(list)
-    for record in records:
-        groups[key(record)].append(record)
-    return list(groups.items())
-
-
-def _money(items: list[Row]) -> Row:
-    value = sum((i["price"] for i in items), Decimal(0))
-    freight = sum((i["freight_value"] for i in items), Decimal(0))
-    return {
-        "item_value": value,
-        "freight_value": freight,
-        "freight_pct": _divide(100 * freight, value, 1),
-    }
-
-
-def _punctuality(orders: list[Row]) -> Row:
-    late_by = [o["late_by"] for o in orders if o["late_by"] is not None]
-    on_time = sum(days <= 0 for days in late_by)
-    return {
-        "orders": len(orders),
-        "delivered_orders": len(late_by),
-        "late_orders": len(late_by) - on_time,
-        "on_time_pct": _divide(100 * on_time, len(late_by), 1),
-    }
-
-
-def _reviews(orders: list[Row]) -> Row:
-    scores = [score for o in orders for score in o["scores"]]
-    return {"reviews": len(scores), "avg_review_score": _mean(scores)}
-
-
-def _stage(orders: list[Row], number: int) -> Decimal | None:
-    seconds = [o["stages"][number] for o in orders if o["stages"]]
-    return _divide(sum(seconds), 86400 * len(seconds), 2)
-
-
-def _order_kpis(orders: list[Row]) -> Row:
-    return {
-        **_punctuality(orders),
-        "avg_delivery_days": _mean(o["delivery_days"] for o in orders),
-        "avg_days_late": _mean(o["late_by"] for o in orders if (o["late_by"] or 0) > 0),
-        **_money([item for o in orders for item in o["items"]]),
-        **_reviews(orders),
-    }
-
-
-def _delivery_result(order: Row) -> tuple[int, str]:
-    if order["late_by"] is None:
-        return 5, "not delivered"
-    for highest, result in ((-8, (1, "8+ days early")), (0, (2, "0-7 days early"))):
-        if order["late_by"] <= highest:
-            return result
-    return (3, "1-7 days late") if order["late_by"] <= 7 else (4, "8+ days late")
-
-
-def _expected(conn: Connection, db: DatabaseSettings) -> dict[str, list[Row]]:
+def read_facts(conn: Connection, db: DatabaseSettings) -> Facts:
+    """The star schema as input for the independent calculation."""
     customers = {c["customer_key"]: c for c in _rows(conn, db, "dim_customer")}
-    sellers = {s["seller_key"]: s for s in _rows(conn, db, "dim_seller")}
+    sellers = {x["seller_key"]: x for x in _rows(conn, db, "dim_seller")}
     products = {p["product_key"]: p for p in _rows(conn, db, "dim_product")}
-    payments = _rows(conn, db, "fact_payments")
-    orders: dict[int, Row] = {}
-    for o in _rows(conn, db, "fact_orders"):
-        delivered = o["delivered_customer_ts"] if o["order_status"] == "delivered" else None
-        times: list[Any] = [
-            o["purchase_ts"],
-            o["approved_ts"],
-            o["delivered_carrier_ts"],
-            delivered,
-        ]
-        orders[o["order_key"]] = {
-            "date": o["purchase_ts"].date(),
-            "month": o["purchase_ts"].strftime("%Y-%m"),
-            "status": o["order_status"],
-            "state": customers[o["customer_key"]]["state"] or "unknown",
-            "delivery_days": delivered
-            and _divide((delivered - o["purchase_ts"]).total_seconds(), 86400, 2),
-            "late_by": delivered and (delivered.date() - o["estimated_delivery_date"]).days,
-            "stages": all(times) and [(b - a).total_seconds() for a, b in pairwise(times)],
-            "items": [],
-            "scores": [],
-        }
-    items = _rows(conn, db, "fact_order_items")
-    for item in items:
-        orders[item["order_key"]]["items"].append(item)
-        item["seller"] = sellers[item["seller_key"]]
-        item["product"] = products[item["product_key"]]
-        item["route"] = (
-            item["seller"]["state"] or "unknown",
-            orders[item["order_key"]]["state"],
+    orders = {
+        o["order_key"]: kpi_model.order(
+            order_id=o["order_id"],
+            status=o["order_status"],
+            state=customers[o["customer_key"]]["state"],
+            purchase=o["purchase_ts"],
+            approved=o["approved_ts"],
+            handed_over=o["delivered_carrier_ts"],
+            delivered=o["delivered_customer_ts"],
+            estimated=o["estimated_delivery_date"],
         )
+        for o in _rows(conn, db, "fact_orders")
+    }
     for review in _rows(conn, db, "fact_reviews"):
         orders[review["order_key"]]["scores"].append(review["review_score"])
-
-    def orders_of(lines: list[Row]) -> list[Row]:
-        return [orders[key] for key in {line["order_key"] for line in lines}]
-
-    every = list(orders.values())
-    paid = sum(p["payment_value"] for p in payments)
-    return {
-        "kpi_overview": [
-            {
-                "first_order_date": min(o["date"] for o in every),
-                "last_order_date": max(o["date"] for o in every),
-                **_order_kpis(every),
-                "avg_approval_days": _stage(every, 0),
-                "avg_handling_days": _stage(every, 1),
-                "avg_transit_days": _stage(every, 2),
-            }
-        ],
-        "kpi_by_month": [
-            {"calendar_month": month, **_order_kpis(group)}
-            for month, group in _groups(every, lambda o: o["month"])
-        ],
-        "kpi_by_customer_state": [
-            {"customer_state": state, **_order_kpis(group)}
-            for state, group in _groups(every, lambda o: o["state"])
-        ],
-        "kpi_delivery_stages_by_month": [
-            {
-                "calendar_month": month,
-                "measured_orders": sum(1 for o in group if o["stages"]),
-                "avg_approval_days": _stage(group, 0),
-                "avg_handling_days": _stage(group, 1),
-                "avg_transit_days": _stage(group, 2),
-            }
-            for month, group in _groups(every, lambda o: o["month"])
-        ],
-        "kpi_by_route": [
-            {
-                "seller_state": route[0],
-                "customer_state": route[1],
-                **_punctuality(orders_of(lines)),
-                "avg_delivery_days": _mean(o["delivery_days"] for o in orders_of(lines)),
-                "avg_transit_days": _stage(orders_of(lines), 2),
-                "items": len(lines),
-                **_money(lines),
-            }
-            for route, lines in _groups(items, lambda i: i["route"])
-        ],
-        "kpi_by_seller": [
-            {
-                "seller_id": seller_id,
-                "seller_state": lines[0]["seller"]["state"] or "unknown",
-                **_punctuality(orders_of(lines)),
-                "avg_handling_days": _stage(orders_of(lines), 1),
-                "items": len(lines),
-                **_money(lines),
-            }
-            for seller_id, lines in _groups(items, lambda i: i["seller"]["seller_id"])
-        ],
-        "kpi_by_category": [
-            {
-                "category": category,
-                "orders": len(orders_of(lines)),
-                "items": len(lines),
-                **_money(lines),
-                "avg_item_weight_g": _mean((i["product"]["weight_g"] for i in lines), 0),
-            }
-            for category, lines in _groups(items, lambda i: i["product"]["category_name_english"])
-        ],
-        "kpi_by_delivery_result": [
-            {
-                "sort_order": result[0],
-                "delivery_result": result[1],
-                "orders": len(group),
-                **_reviews(group),
-            }
-            for result, group in _groups(every, _delivery_result)
-        ],
-        "kpi_by_payment_type": [
-            {
-                "payment_type": payment_type,
-                "orders": len(orders_of(group)),
-                "payments": len(group),
-                "payment_value": sum(p["payment_value"] for p in group),
-                "payment_value_pct": _divide(100 * sum(p["payment_value"] for p in group), paid, 1),
-                "avg_installments": _mean(p["payment_installments"] for p in group),
-            }
-            for payment_type, group in _groups(payments, lambda p: p["payment_type"])
-        ],
-        "kpi_by_order_status": [
-            {
-                "order_status": status,
-                "orders": len(group),
-                "orders_pct": _divide(100 * len(group), len(every), 1),
-                "item_value": _money([i for o in group for i in o["items"]])["item_value"],
-                "freight_value": _money([i for o in group for i in o["items"]])["freight_value"],
-            }
-            for status, group in _groups(every, lambda o: o["status"])
-        ],
-    }
+    items = [
+        {
+            **item,
+            "order": orders[item["order_key"]],
+            "seller_id": sellers[item["seller_key"]]["seller_id"],
+            "seller_state": sellers[item["seller_key"]]["state"] or "unknown",
+            "category": products[item["product_key"]]["category_name_english"],
+            "weight_g": products[item["product_key"]]["weight_g"],
+        }
+        for item in _rows(conn, db, "fact_order_items")
+    ]
+    payments = [
+        {**payment, "order": orders[payment["order_key"]]}
+        for payment in _rows(conn, db, "fact_payments")
+    ]
+    return Facts(list(orders.values()), items, payments)
 
 
 # ---------------------------------------------------------------- KPI values
@@ -374,18 +201,61 @@ def test_the_comparison_says_how_to_load_a_missing_sample(
     assert "olist-pipeline run --sample --schema-prefix olist_test" in capsys.readouterr().err
 
 
-def _assert_correct(engine: Engine, db: DatabaseSettings) -> dict[str, dict[tuple[str, ...], Row]]:
-    actual = _kpis(engine, db)
-    with engine.connect() as conn:
-        expected = {view: _keyed(view, rows) for view, rows in _expected(conn, db).items()}
+def _assert_correct(
+    engine: Engine, settings: Settings, facts: Facts
+) -> dict[str, dict[tuple[str, ...], Row]]:
+    actual = _kpis(engine, settings.db)
+    expected = {view: _keyed(view, rows) for view, rows in kpi_model.kpis(facts).items()}
     assert actual.keys() == expected.keys() == KEYS.keys()
     for view in KEYS:
         assert actual[view] == expected[view], view
+    with engine.connect() as conn:
+        found = {view: _rows(conn, settings.db, view) for view in DETAIL_VIEWS}
+    for view, rows in kpi_model.details(facts).items():
+        assert sorted(map(str, _plain(found[view]))) == sorted(map(str, _plain(rows))), view
     return actual
 
 
+def _plain(rows: Iterable[Row]) -> list[Row]:
+    """Without the types that differ between the engines, such as 1 and Decimal(1)."""
+    return [
+        {
+            column: Decimal(value).normalize() if isinstance(value, int | Decimal) else value
+            for column, value in row.items()
+        }
+        for row in rows
+    ]
+
+
+def _assert_ranges_correct(
+    engine: Engine, settings: Settings, facts: Facts, periods: Iterable[tuple[str, str]]
+) -> None:
+    queries = range_queries(settings.project_root, settings.db)
+    with engine.connect() as conn:
+        for first, last in periods:
+            expected = kpi_model.kpis(facts, first, last)
+            for view, query in queries.items():
+                result = conn.execute(text(query), {"first": first, "last": last}).mappings()
+                actual = _keyed(view, [dict(row) for row in result])
+                assert actual == _keyed(view, expected[view]), (view, first, last)
+
+
+def _facts(engine: Engine, settings: Settings) -> Facts:
+    with engine.connect() as conn:
+        return read_facts(conn, settings.db)
+
+
 def test_kpis_equal_an_independent_calculation(engine: Engine, settings: Settings) -> None:
-    _assert_correct(engine, settings.db)
+    _assert_correct(engine, settings, _facts(engine, settings))
+
+
+def test_every_range_of_months_equals_an_independent_calculation(
+    engine: Engine, settings: Settings
+) -> None:
+    facts = _facts(engine, settings)
+    periods = list(combinations_with_replacement(facts.months(), 2))
+    assert len(periods) == 210
+    _assert_ranges_correct(engine, settings, facts, periods)
 
 
 def test_kpis_are_correct_for_cases_the_sample_lacks(
@@ -443,7 +313,11 @@ def test_kpis_are_correct_for_cases_the_sample_lacks(
             conn.execute(text(statement.replace(":", r"\:")))
     run_warehouse(engine, settings.db, settings.project_root)
 
-    kpis = _assert_correct(engine, settings.db)
+    facts = _facts(engine, settings)
+    kpis = _assert_correct(engine, settings, facts)
+    _assert_ranges_correct(
+        engine, settings, facts, [("2016-09", "2016-09"), ("2016-09", "2018-01"), ("2018-01",) * 2]
+    )
     empty_month = kpis["kpi_by_month"][("2016-09",)]
     assert (empty_month["orders"], empty_month["delivered_orders"], empty_month["reviews"]) == (
         1,
@@ -492,7 +366,7 @@ def test_a_failed_build_leaves_no_kpi_views(
             ).scalar_one()
         return int(count)
 
-    assert views() == len(KEYS) + 1  # and order_measures
+    assert views() == len(KEYS) + len(DETAIL_VIEWS) + 1  # and order_measures
     with engine.begin() as conn:
         conn.execute(
             text(f"DROP TABLE {quote_identifier(settings.db.staging_schema)}.order_payments")

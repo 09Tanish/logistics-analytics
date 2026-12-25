@@ -47,6 +47,8 @@ KPI_VIEWS: tuple[str, ...] = (
     "kpi_by_payment_type",
     "kpi_by_order_status",
 )
+# The rows behind the KPIs, for drill-down.
+DETAIL_VIEWS: tuple[str, ...] = ("detail_orders", "detail_items", "detail_payments")
 
 
 class WarehouseError(RuntimeError):

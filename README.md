@@ -8,19 +8,20 @@ It covers:
 - **MySQL 8 warehouse**: raw, staging and warehouse layers, ending in a star schema.
 - **Data quality**: 156 automated checks with Markdown/JSON reports.
 - **SQL analytics**: logistics and business KPIs exposed as views.
-- **Web dashboard**: one page with the KPIs of the synthetic sample. CI builds it
+- **Web dashboard**: one interactive page with the KPIs of the synthetic sample:
+  choose months, compare states and sellers, open the orders behind a KPI and save
+  them as CSV. CI builds it
   as a [download](docs/DASHBOARD.md#open-the-page-from-ci).
 - **Power BI**: dashboards on top of the warehouse views (later phase).
 
 > **Status: Phase 2 (KPIs and cloud access) is under way.** Done: the three-layer
 > MySQL pipeline with cleaning, audit trail, data-quality checks and star schema
 > (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), the KPI views
-> ([docs/KPIS.md](docs/KPIS.md)) and a web dashboard on synthetic data
+> ([docs/KPIS.md](docs/KPIS.md)) and an interactive web dashboard on synthetic data
 > ([docs/DASHBOARD.md](docs/DASHBOARD.md)). The dashboard is not online:
-> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred). CI can keep
-> a free copy of the synthetic sample in TiDB Cloud:
-> [docs/CLOUD_DATABASE.md](docs/CLOUD_DATABASE.md) has the set-up and shows whether the
-> copy exists.
+> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred). A copy of
+> the synthetic sample in TiDB Cloud is deferred too; nothing needs it
+> ([docs/CLOUD_DATABASE.md](docs/CLOUD_DATABASE.md)).
 
 ## Architecture
 
@@ -52,7 +53,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ├── .devcontainer/         browser development with GitHub Codespaces
 ├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB, cloud copy
 ├── config/                account templates for MySQL and TiDB (no secrets)
-├── dashboard/             the web page: template, style and script
+├── dashboard/             the web page: template, style and scripts
 ├── data/
 │   ├── raw/               ORIGINAL Olist CSVs go here (git-ignored)
 │   ├── processed/         intermediate outputs (git-ignored)
@@ -90,6 +91,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 │   ├── quality.py         data-quality checks and reports
 │   ├── pipeline.py        `olist-pipeline` CLI
 │   ├── kpi_export.py      KPIs of a checked, synthetic run for the dashboard
+│   ├── kpi_ranges.py      the KPI views for any range of months
 │   ├── dashboard.py       `olist-dashboard` CLI: builds the web page
 │   └── logging_utils.py
 ├── tests/                 unit tests, plus integration tests (MySQL) and
@@ -283,9 +285,10 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
 | 1 | Project foundation; profiling, raw/staging/warehouse layers, cleaning, data quality, dimensional model | ✅ |
 | 2 | KPI views, read-only account and browser development | ✅ |
 | 2 | Web dashboard on synthetic data, built and checked in CI | ✅ |
+| 2 | Interactive dashboard: months, trends, details, CSV | ✅ |
 | 2 | Public hosting of the dashboard | deferred |
 | 2 | Checked connections to remote databases and a guide for the cloud database | ✅ |
-| 2 | Cloud database with a weekly run | ⏳ |
+| 2 | Cloud database with a weekly run | deferred |
 | later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
 
 ## Dataset attribution and licence

@@ -34,7 +34,7 @@ MySQL 8. Related documents:
                 ▼
  olist_warehouse  star schema: dim_date, dim_customer, dim_seller, dim_product,
                   fact_orders, fact_order_items, fact_payments, fact_reviews
-                  + 10 KPI views (kpi_*)
+                  + 10 KPI views (kpi_*), 3 detail views (detail_*)
                 │
                 └─ quality.py: 156 checks on all three layers
                                ─► reports/data_quality_report.md / .json

@@ -5,8 +5,11 @@ Two accounts take part, and both only read:
 * the pipeline account looks into the audit tables of the staging schema: which
   run is the latest, is its data synthetic, and did every check run on it
   without a failure;
-* the read-only account (``OLIST_DB_BI_USER``) reads the KPI views. It cannot
-  see the staging schema. Every KPI value on the dashboard comes through it.
+* the read-only account (``OLIST_DB_BI_USER``) reads the KPIs and the orders behind
+  them. It cannot see the staging schema. Every value on the dashboard comes through it.
+
+The dashboard lets its readers choose a range of months but does not calculate. The
+export therefore holds the KPIs of every range (see :mod:`olist_analytics.kpi_ranges`).
 """
 
 from __future__ import annotations
@@ -16,15 +19,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
+from itertools import combinations_with_replacement
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, CursorResult, Engine, text
 
 from olist_analytics.admin import TEST_PREFIX
 from olist_analytics.config import DatabaseSettings, Settings, env_values
 from olist_analytics.db import quote_identifier
+from olist_analytics.kpi_ranges import range_queries
 from olist_analytics.quality import all_checks, dataset_label
-from olist_analytics.warehouse import KPI_VIEWS
+from olist_analytics.warehouse import DETAIL_VIEWS, KPI_VIEWS
 
 DEFAULT_BI_USER = "olist_bi"
 LOAD_SAMPLE = f"Load the sample: olist-pipeline run --sample --schema-prefix {TEST_PREFIX}"
@@ -114,8 +120,10 @@ def checked_run(conn: Connection, db: DatabaseSettings) -> CheckedRun:
     )
 
 
-def export_kpis(pipeline: Engine, bi: Engine, db: DatabaseSettings) -> dict[str, Any]:
-    """Every KPI view with the run time and the check results, ready for JSON.
+def export_kpis(
+    pipeline: Engine, bi: Engine, db: DatabaseSettings, project_root: Path
+) -> dict[str, Any]:
+    """The KPIs, the orders behind them, the run time and the check results, ready for JSON.
 
     Raises:
         ExportError: see :func:`checked_run`, or the data changed meanwhile.
@@ -125,7 +133,13 @@ def export_kpis(pipeline: Engine, bi: Engine, db: DatabaseSettings) -> dict[str,
         warnings = _warnings(conn, db, run)
     with bi.connect() as conn:
         database = _database_name(str(conn.execute(text("SELECT VERSION()")).scalar_one()))
-        kpis = {view: _rows(conn, db, view) for view in KPI_VIEWS}
+        kpis = {view: _named(_read(conn, db, view)) for view in KPI_VIEWS}
+        months = sorted(row["calendar_month"] for row in kpis["kpi_by_month"])
+        ranges = {
+            view: _ranges(conn, query, months)
+            for view, query in range_queries(project_root, db).items()
+        }
+        details = {view: _read(conn, db, view) for view in DETAIL_VIEWS}
     with pipeline.connect() as conn:
         if checked_run(conn, db) != run:
             raise ExportError("Another pipeline run finished during the export. Try again.")
@@ -141,6 +155,8 @@ def export_kpis(pipeline: Engine, bi: Engine, db: DatabaseSettings) -> dict[str,
         },
         "warnings": warnings,
         "kpis": kpis,
+        "ranges": ranges,
+        "details": details,
     }
 
 
@@ -156,13 +172,31 @@ def _warnings(conn: Connection, db: DatabaseSettings, run: CheckedRun) -> list[d
     return sorted((dict(row) for row in rows), key=lambda row: str(row["check_id"]))
 
 
-def _rows(conn: Connection, db: DatabaseSettings, view: str) -> list[dict[str, Any]]:
-    """All rows of a view, sorted here because views have no order of their own."""
+def _read(conn: Connection, db: DatabaseSettings, view: str) -> dict[str, Any]:
+    """All rows of a view."""
     target = f"{quote_identifier(db.warehouse_schema)}.{quote_identifier(view)}"
-    result = conn.execute(text(f"SELECT * FROM {target}"))  # noqa: S608
+    return _table(conn.execute(text(f"SELECT * FROM {target}")))  # noqa: S608
+
+
+def _ranges(conn: Connection, query: str, months: list[str]) -> dict[str, Any]:
+    """The rows of a KPI view for every range of months, such as ``2017-01/2017-03``."""
+    columns, rows = [], {}
+    for first, last in combinations_with_replacement(months, 2):
+        table = _table(conn.execute(text(query), {"first": first, "last": last}))
+        columns, rows[f"{first}/{last}"] = table["columns"], table["rows"]
+    return {"columns": columns, "rows": rows}
+
+
+def _table(result: CursorResult[Any]) -> dict[str, Any]:
+    """Column names and rows, sorted here because views have no order of their own."""
     columns = list(result.keys())
     rows = sorted(result, key=lambda row: [str(value) for value in row])
-    return [dict(zip(columns, map(_json_value, row), strict=True)) for row in rows]
+    return {"columns": columns, "rows": [[_json_value(value) for value in row] for row in rows]}
+
+
+def _named(table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rows of a table with the column names in each."""
+    return [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]]
 
 
 def _json_value(value: object) -> object:

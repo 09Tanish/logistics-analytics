@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
+import kpi_model
 from helpers import TEST_PREFIX, load_ci_script, reset_test_schemas
 from olist_analytics import dashboard, kpi_export, pipeline
 from olist_analytics.config import Settings, load_settings
@@ -70,7 +71,7 @@ def _files(site: Path) -> dict[str, bytes]:
 
 
 def test_the_dashboard_holds_exactly_the_committed_reports(
-    engine: Engine, settings: Settings, tmp_path: Path
+    engine: Engine, settings: Settings, sample_dir: Path, tmp_path: Path
 ) -> None:
     assert _build(tmp_path) == 0
     files = _files(tmp_path)
@@ -79,7 +80,13 @@ def test_the_dashboard_holds_exactly_the_committed_reports(
             assert all(private.encode() not in content for content in files.values())
     assert files.keys() == {"index.html", "kpis.json"}
     assert files["kpis.json"].strip() in files["index.html"]
-    assert verify_dashboard.data_problems(json.loads(files["kpis.json"])) == []
+    export = json.loads(files["kpis.json"])
+    assert verify_dashboard.data_problems(export) == []
+    # Every range of months and every order, from the CSV files without a database.
+    expected = kpi_model.export(kpi_model.read_sample(sample_dir))
+    for part, tables in expected.items():
+        for view, table in tables.items():
+            assert export[part][view] == table, (part, view)
 
 
 def test_a_failed_check_stops_the_build_and_keeps_the_last_good_page(
@@ -145,14 +152,14 @@ def test_a_run_that_finishes_during_the_export_stops_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    read = kpi_export._rows
+    read = kpi_export._read
 
-    def rows(*args: Any) -> list[dict[str, Any]]:
+    def rows(*args: Any) -> dict[str, Any]:
         if args[-1] == KPI_VIEWS[0]:
             assert _pipeline("quality", reports) == 0
         return read(*args)
 
-    monkeypatch.setattr(kpi_export, "_rows", rows)
+    monkeypatch.setattr(kpi_export, "_read", rows)
     assert _build(tmp_path / "site") == 1
     assert "Another pipeline run finished during the export" in capsys.readouterr().err
     assert not (tmp_path / "site").exists()

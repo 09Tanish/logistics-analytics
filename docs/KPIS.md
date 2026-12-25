@@ -26,6 +26,10 @@ nothing about the real Olist business.
 `order_measures` is a helper view with one row per order. It holds the
 definitions that several KPI views share.
 
+`detail_orders`, `detail_items` and `detail_payments` list the rows behind the KPIs, one
+per order, item or payment. `is_delivered = 1` marks the orders that `delivered_orders`
+counts, and `is_late = 1` those that `late_orders` counts.
+
 ## Columns
 
 A column has the same definition in every view. It covers the orders, items or
@@ -97,20 +101,21 @@ account: see [Database permissions](DATA_ENGINEERING.md#database-permissions).
 
 ## How the KPIs are checked
 
-- `tests/integration/test_kpi_views_mysql.py` recalculates every view in plain
-  Python from the star schema and compares every value, also for cases that the
+- `tests/integration/test_kpi_views_mysql.py` compares every view, for all months and
+  for every range of months, with a recalculation in plain Python
+  (`tests/kpi_model.py`), also for cases that the
   sample lacks: missing states, free items, a month without deliveries.
 - CI compares the views with the committed report on MySQL 8.0, MySQL 8.4,
   TiDB 7.5 and TiDB 8.5. Every value must be identical on all four.
 
-To change a KPI, edit `sql/warehouse/04_kpi_views.sql`, the recalculation in the
-test and this page. Then load the sample and update the report:
+To change a KPI, edit `sql/warehouse/04_kpi_views.sql`, the recalculation in
+`tests/kpi_model.py` and this page. Then load the sample and update the report:
 
 ```text
 olist-pipeline run --sample --schema-prefix olist_test
 python scripts/ci/verify_kpis.py --write
 ```
 
-A new column also needs a heading in `dashboard/app.js`. A new view needs an entry
+A new column also needs a heading in `dashboard/format.js`. A new view needs an entry
 in `KPI_VIEWS` (`warehouse.py`) and a table on the [dashboard](DASHBOARD.md). CI
 fails until the page shows them.

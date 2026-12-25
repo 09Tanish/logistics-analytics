@@ -4,6 +4,8 @@ How to keep a copy of the **synthetic** sample in TiDB Cloud Starter, a free hos
 database that understands MySQL. You set it up once, in the browser. After that, CI loads
 the copy again and checks it after every change to the base branch.
 
+> **Deferred.** The copy is not set up, and nothing in the project needs it.
+>
 > **Does the copy exist?** Look at the job **Cloud copy (TiDB Cloud)** in the newest
 > [CI run of the base branch](https://github.com/09Tanish/logistics-analytics/actions/workflows/ci.yml?query=branch%3Afeature%2Fphase-1-foundation).
 > Green: the copy is loaded and gives the same KPIs as MySQL 8. Red: do not use it.
