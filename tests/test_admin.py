@@ -102,6 +102,36 @@ def test_bi_templates_allow_reading_the_warehouse_and_nothing_else() -> None:
     ]
 
 
+def test_cloud_template_has_the_tested_rights_on_synthetic_schemas_only() -> None:
+    root = Path(__file__).resolve().parents[1]
+    schemas, app, bi, cloud = (
+        split_sql_statements((root / name).read_text("utf-8"))
+        for name in (
+            "sql/setup/01_create_schemas.sql",
+            "config/tidb/create_app_user.example.sql",
+            "config/tidb/create_bi_user.example.sql",
+            "config/tidb/setup_cloud.example.sql",
+        )
+    )
+    tested = [
+        statement.replace("'olist_", "'<PREFIX>.olist_")
+        for statement in (*app, *bi)
+        if statement.startswith("GRANT") and "olist_test_" in statement
+    ]
+    # The tests reset their raw tables. In the cloud nothing may drop raw records.
+    assert "INSERT, CREATE, DROP, REFERENCES ON olist_test_raw.*" in tested[0]
+    tested[0] = tested[0].replace(" DROP,", "")
+    assert cloud == [
+        *(statement for statement in schemas if "olist_test_" in statement),
+        # One statement, so a refused password cannot leave a single account behind.
+        "CREATE USER '<PREFIX>.olist_app'@'%' IDENTIFIED BY '<APP_PASSWORD>',\n"
+        "            '<PREFIX>.olist_bi'@'%' IDENTIFIED BY '<BI_PASSWORD>'",
+        *tested,
+        "SET GLOBAL tidb_enable_check_constraint = ON",
+    ]
+    assert len(cloud) == 3 + 1 + 4 + 1
+
+
 def test_grant_templates_keep_real_raw_insert_only() -> None:
     root = Path(__file__).resolve().parents[1]
     app = (root / "config/mysql/create_app_user.example.sql").read_text(encoding="utf-8")

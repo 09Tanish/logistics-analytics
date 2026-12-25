@@ -24,7 +24,7 @@ dependencies = [
     "pandas>=2.2,<4",
     "numpy>=1.26,<3",
     "SQLAlchemy>=2.0,<3",
-    "PyMySQL>=1.1,<2",
+    "PyMySQL>=1.2.4,<2",  # before 1.2, a server without TLS defeated a required certificate check
     "cryptography>=42",  # required by PyMySQL for MySQL 8 caching_sha2_password auth
     "python-dotenv>=1.0,<2",
 ]

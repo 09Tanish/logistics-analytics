@@ -17,10 +17,10 @@
 --   1. Copy this file somewhere OUTSIDE the repository.
 --   2. Replace <STRONG_PASSWORD> with a strong password and put the same
 --      password in your local .env as OLIST_DB_PASSWORD.
---   3. On TiDB Cloud Starter, put your cluster's user prefix in front of the
---      name ('<PREFIX>.olist_app') and use that full name as OLIST_DB_USER.
---   4. Afterwards run `olist-admin check-permissions`.
+--   3. Afterwards run `olist-admin check-permissions`.
 --   Never commit a copy of this file that contains a real password.
+--
+-- For TiDB Cloud use setup_cloud.example.sql instead.
 -- =====================================================================
 
 CREATE USER 'olist_app'@'%' IDENTIFIED BY '<STRONG_PASSWORD>';

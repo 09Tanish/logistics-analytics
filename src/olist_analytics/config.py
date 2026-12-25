@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import os
 import re
+import ssl
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from ipaddress import ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -119,6 +121,40 @@ class DatabaseSettings:
         )
 
     @property
+    def is_remote(self) -> bool:
+        """True unless the server is certainly on this computer.
+
+        Only ``localhost`` and loopback addresses are. Everything else counts as
+        remote, including a name that merely resolves to this computer.
+        """
+        if self.host.lower() == "localhost":
+            return False
+        try:
+            return not ip_address(self.host).is_loopback
+        except ValueError:
+            return True
+
+    def tls_context(self) -> ssl.SSLContext | None:
+        """TLS settings that check the server's certificate and its host name.
+
+        A remote server always gets them, and no setting turns them off: without
+        the check, a server that intercepts the connection receives the password.
+        None for a server on this computer, unless ``OLIST_DB_SSL_CA`` is set.
+        """
+        if self.ssl_ca is None and not self.is_remote:
+            return None
+        try:
+            # Trusts the system's authorities, or only those in ssl_ca if it is set.
+            # The driver's own options skip the host name check without a file.
+            context = ssl.create_default_context(cafile=self.ssl_ca)
+        except OSError as exc:  # includes ssl.SSLError
+            raise ConfigError(
+                f"OLIST_DB_SSL_CA={self.ssl_ca} is not a readable PEM certificate file: {exc}"
+            ) from None
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
+
+    @property
     def has_usable_password(self) -> bool:
         """True when a password is set and is not the template placeholder."""
         return bool(self.password) and self.password.lower() not in PLACEHOLDER_PASSWORDS
@@ -127,7 +163,8 @@ class DatabaseSettings:
         """Build a SQLAlchemy URL for PyMySQL (credentials are escaped safely).
 
         ``schema`` defaults to no database selected; pass one of the layer
-        schemas (see :meth:`schema_for`) to connect to it.
+        schemas (see :meth:`schema_for`) to connect to it. Connect only through
+        ``db.make_engine``, which adds TLS and the time limits.
         """
         if not self.has_usable_password:
             raise ConfigError(
@@ -136,9 +173,6 @@ class DatabaseSettings:
             )
         from sqlalchemy.engine import URL  # local import keeps config import-light
 
-        query: dict[str, str] = {"charset": "utf8mb4"}
-        if self.ssl_ca is not None:
-            query["ssl_ca"] = str(self.ssl_ca)
         return URL.create(
             drivername="mysql+pymysql",
             username=self.user,
@@ -146,11 +180,17 @@ class DatabaseSettings:
             host=self.host,
             port=self.port,
             database=validate_identifier(schema, "schema") if schema else None,
-            query=query,
+            query={"charset": "utf8mb4"},
         )
 
     def safe_summary(self) -> dict[str, str]:
         """Connection details suitable for logs; the password is masked."""
+        if self.ssl_ca is not None:
+            tls = f"required, certificate checked with {self.ssl_ca}"
+        elif self.is_remote:
+            tls = "required, certificate checked with the authorities this system trusts"
+        else:
+            tls = "optional (server on this computer)"
         return {
             "host": self.host,
             "port": str(self.port),
@@ -159,7 +199,7 @@ class DatabaseSettings:
             "raw_schema": self.raw_schema,
             "staging_schema": self.staging_schema,
             "warehouse_schema": self.warehouse_schema,
-            "ssl_ca": str(self.ssl_ca) if self.ssl_ca else "(none)",
+            "tls": tls,
         }
 
 

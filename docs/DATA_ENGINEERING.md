@@ -8,6 +8,7 @@ MySQL 8. Related documents:
 - [DATA_DICTIONARY.md](DATA_DICTIONARY.md): every table and column
 - [DIMENSIONAL_MODEL.md](DIMENSIONAL_MODEL.md): facts, dimensions, grain and cardinality
 - [KPIS.md](KPIS.md): the KPI views and what their columns mean
+- [CLOUD_DATABASE.md](CLOUD_DATABASE.md): how to set up a cloud copy of the synthetic sample
 - [DATASET.md](DATASET.md): the source files, licence and handling rules
 
 ## Architecture
@@ -71,6 +72,9 @@ with validated, back-quoted names.
   `ingest_directory` refuses it unless called with `allow_synthetic=True`.
   Both checks run before any database access, so synthetic data cannot
   reach the real schemas even when its manifest is missing.
+- Only the synthetic sample may leave the computer. `ingest_directory` refuses
+  every other folder if the database server is
+  [remote](#database-connections), before it connects.
 - `etl_load_log.is_synthetic` records the kind of every load. Ingestion
   refuses to load real data into a schema that holds synthetic data, and
   vice versa.
@@ -160,6 +164,26 @@ row with its final status (`succeeded`, `skipped` or `failed`) and is never
 updated afterwards. The status `running` remains in the column type for
 compatibility with logs written by earlier versions but is no longer used.
 
+## Database connections
+
+`localhost` and loopback addresses such as `127.0.0.1` are this computer. Every other
+host counts as remote, even a name that leads back to this computer.
+
+| | This computer | Remote server |
+|---|---|---|
+| Encryption | if the server offers it | required (TLS 1.2 or newer) |
+| Certificate and host name | checked only with `OLIST_DB_SSL_CA` | always checked; no setting turns this off |
+| Original Olist data | allowed | refused |
+| Time limits | none while waiting for an answer | 10 seconds to connect, 5 minutes for an answer |
+
+- The check comes before the login, so a server that fails it learns neither the user
+  name nor the password.
+- A server's certificate must come from an authority that this computer trusts. With
+  `OLIST_DB_SSL_CA` (a PEM file) only the authorities in that file count. The certificate
+  that MySQL makes for itself names no host, so it is not enough for a remote server.
+- Every command connects through `db.make_engine`, which applies these rules; a test
+  makes sure of it. `olist-check-config` shows which ones apply (`db.tls`).
+
 ## Database permissions
 
 Three MySQL accounts with separate duties:
@@ -229,12 +253,12 @@ In a Codespace or on a Linux development machine,
 ## TiDB
 
 The same code and SQL run on MySQL 8 and on TiDB; CI tests MySQL 8.0 and 8.4
-and TiDB 7.5 and 8.5 with synthetic data. TiDB Cloud itself has not been tested.
-What differs:
+and TiDB 7.5 and 8.5 with synthetic data. TiDB Cloud itself has not been tested;
+[CLOUD_DATABASE.md](CLOUD_DATABASE.md) has the steps. What differs:
 
 | Topic | On TiDB |
 |---|---|
-| Pipeline and read-only account | Use the templates in `config/tidb`. TiDB has no `REVOKE IF EXISTS`, and its `REVOKE ALL PRIVILEGES` leaves schema and table rights in place. So these templates create new accounts only and stop if the account exists. |
+| Pipeline and read-only account | Use the templates in `config/tidb`. TiDB has no `REVOKE IF EXISTS`, and its `REVOKE ALL PRIVILEGES` leaves schema and table rights in place. So these templates create new accounts only and stop if the account exists. For TiDB Cloud, `setup_cloud.example.sql` in the same folder replaces them and `01_create_schemas.sql`; it has no schemas for original data. |
 | Administrator account | `config/mysql/create_admin_user.example.sql` works; change `'localhost'` to the host you connect from. |
 | CHECK constraints | Ignored by default. An administrator enables them with `SET GLOBAL tidb_enable_check_constraint = ON` **before** the staging tables are built. Otherwise `olist-pipeline stage` logs a warning that names every ignored constraint. |
 | SQL to avoid | `JSON_TABLE`, the collation `utf8mb4_0900_as_cs`, `CHECKSUM TABLE`, and aggregates inside the recursive part of a CTE. |

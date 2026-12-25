@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
+from helpers import REMOTE, resolve_remote_to_this_computer
 from olist_analytics.config import LAYERS, Layer, Settings, load_settings
 from olist_analytics.db import make_engine
 
@@ -73,6 +74,21 @@ def test_app_user_can_create_and_drop_tables(settings: Settings, layer: Layer) -
     finally:
         eng.dispose()
     assert note == "São Paulo ✓"
+
+
+@pytest.mark.usefixtures("engine")
+def test_server_is_refused_under_the_name_of_another_computer(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This server has no certificate for that name, and the login works without it."""
+    resolve_remote_to_this_computer(monkeypatch)
+    remote = make_engine(replace(settings, db=replace(settings.db, host=REMOTE)))
+    with (
+        pytest.raises(OperationalError, match=r"SSL is required|certificate verify failed"),
+        remote.connect(),
+    ):
+        pass
+    remote.dispose()
 
 
 def test_app_user_has_no_global_privileges(engine: Engine) -> None:

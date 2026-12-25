@@ -15,7 +15,8 @@
 --   Never commit a copy of this file that contains a real password.
 --
 -- Change 'localhost' to '%' only if the pipeline connects from another
--- machine.
+-- machine. This server then needs a certificate for its name, see "Database
+-- connections" in docs/DATA_ENGINEERING.md.
 -- =====================================================================
 
 CREATE USER IF NOT EXISTS 'olist_app'@'localhost' IDENTIFIED BY '<STRONG_PASSWORD>';

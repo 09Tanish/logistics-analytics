@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -187,6 +189,23 @@ def test_ingestion_refuses_mixed_folders_even_when_synthetic_allowed(
     shutil.copy(sample_dir / ORDERS, folder / ORDERS)
     with pytest.raises(IngestionError, match="mixes synthetic files"):
         ingest_directory(NO_ENGINE, DB, folder, allow_synthetic=True)
+
+
+def test_only_synthetic_data_may_leave_this_computer(sample_dir: Path, tmp_path: Path) -> None:
+    def connect() -> None:
+        raise ConnectionError("past the guard")
+
+    engine = cast(Engine, SimpleNamespace(connect=connect))
+    remote = replace(DB, host="db.example.test").with_schema_prefix("olist_test")
+    folder = _copy(sample_dir, tmp_path)
+    with pytest.raises(ConnectionError, match="past the guard"):
+        ingest_directory(engine, remote, folder, allow_synthetic=True)
+    (folder / MANIFEST_NAME).unlink()
+    _make_real_like(folder)
+    with pytest.raises(IngestionError, match="refusing to send it to the remote server"):
+        ingest_directory(engine, remote, folder, allow_synthetic=True)
+    with pytest.raises(ConnectionError, match="past the guard"):  # a server on this computer
+        ingest_directory(engine, DB, folder)
 
 
 @pytest.mark.parametrize("command", ["ingest", "run"])

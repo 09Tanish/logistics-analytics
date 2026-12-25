@@ -16,6 +16,13 @@ from olist_analytics.config import DatabaseSettings, Layer, Settings, validate_i
 # multi-row INSERT, which keeps memory bounded and round trips low.
 INSERT_BATCH_SIZE = 5_000
 
+# Limits in seconds. A remote server can vanish without closing the connection, and
+# the driver would then wait forever. TiDB Cloud drops a connection after 340 silent
+# seconds and recommends replacing connections after five minutes.
+CONNECT_LIMIT = 10
+ANSWER_LIMIT = 300
+CONNECTION_AGE_LIMIT = 300
+
 _PLACEHOLDER_RE = re.compile(r"\{\{(raw|staging|warehouse)\}\}")
 
 # Errors that mean "this account may not do that": schema, table and column
@@ -43,14 +50,24 @@ def is_not_found(exc: DBAPIError) -> bool:
 def make_engine(settings: Settings, layer: Layer | None = None, echo: bool = False) -> Engine:
     """Create an engine; optionally with a layer's schema as the default database.
 
+    The only place that connects to a database. For a remote server the certificate
+    check is mandatory (see :meth:`DatabaseSettings.tls_context`) and silence has a
+    limit. A server on this computer may take as long as it needs.
     ``pool_pre_ping`` keeps long sessions resilient to MySQL's idle timeout.
     SQLAlchemy masks the password in the engine's string form.
     """
     schema = settings.db.schema_for(layer) if layer else None
+    options: dict[str, Any] = {}
+    if (tls := settings.db.tls_context()) is not None:
+        options["ssl"] = tls
+    if settings.db.is_remote:
+        options["connect_timeout"] = CONNECT_LIMIT
+        options["read_timeout"] = options["write_timeout"] = ANSWER_LIMIT
     return create_engine(
         settings.db.url(schema),
+        connect_args=options,
         pool_pre_ping=True,
-        pool_recycle=3600,
+        pool_recycle=CONNECTION_AGE_LIMIT,
         echo=echo,
     )
 
