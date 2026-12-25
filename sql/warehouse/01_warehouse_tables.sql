@@ -22,6 +22,9 @@ DROP VIEW IF EXISTS
     {{warehouse}}.kpi_by_delivery_result,
     {{warehouse}}.kpi_by_payment_type,
     {{warehouse}}.kpi_by_order_status,
+    {{warehouse}}.detail_orders,
+    {{warehouse}}.detail_items,
+    {{warehouse}}.detail_payments,
     {{warehouse}}.order_measures;
 
 DROP TABLE IF EXISTS {{warehouse}}.fact_reviews;

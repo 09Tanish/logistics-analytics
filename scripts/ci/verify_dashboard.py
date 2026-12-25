@@ -9,8 +9,11 @@ page. It passes only if
   and warnings of the reports in ``docs/reports``;
 * the browser draws the page and has nothing to report: no script error, and
   nothing that the page's security policy had to block;
+* for every range of months, the orders, items and payments behind the KPIs add up
+  to them;
 * the page says that the data is synthetic, and every headline number, bar and
-  table cell shows the value in ``kpis.json``;
+  table cell shows the value in ``kpis.json``: for all months, for some months, and
+  with the details of a KPI open;
 * with ``--since``: the pipeline run that it shows finished at TIME or later.
 
 After publishing, GitHub may show the previous page for some minutes. A public
@@ -31,12 +34,13 @@ import sys
 import tempfile
 import time
 from calendar import month_abbr
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
 from xml.etree.ElementTree import Element, TreeBuilder
 
@@ -59,7 +63,22 @@ BARS = {
     "payments": ("kpi_by_payment_type", "payment_type", "payment_value_pct"),
     "status": ("kpi_by_order_status", "order_status", "orders_pct"),
 }
-NOT_SHOWN = {"sort_order", "check_id"}
+TOP_SELLERS = 10
+NOT_SHOWN = {
+    *("sort_order", "check_id", "order_item_id", "payment_sequential"),
+    *("is_delivered", "is_late"),
+}
+# The rows behind a KPI view and the columns that name one of its rows.
+BEHIND: dict[str, tuple[str, tuple[str, ...]]] = {
+    "kpi_overview": ("detail_orders", ()),
+    "kpi_by_customer_state": ("detail_orders", ("customer_state",)),
+    "kpi_by_route": ("detail_items", ("seller_state", "customer_state")),
+    "kpi_by_seller": ("detail_items", ("seller_id",)),
+    "kpi_by_category": ("detail_items", ("category",)),
+    "kpi_by_delivery_result": ("detail_orders", ("delivery_result",)),
+    "kpi_by_payment_type": ("detail_payments", ("payment_type",)),
+    "kpi_by_order_status": ("detail_orders", ("order_status",)),
+}
 VOID_ELEMENTS = {"br", "hr", "img", "input", "link", "meta"}
 PATIENCE, PAUSE = 12 * 60, 15  # seconds; GitHub's servers keep a page for ten minutes
 
@@ -106,7 +125,82 @@ def data_problems(export: Mapping[str, Any]) -> list[str]:
         found.append("the SYNTHETIC label")
     views = {**kpis, **export["kpis"]}
     found += [view for view in views if export["kpis"].get(view) != kpis.get(view)]
-    return [f"kpis.json differs from the committed reports: {name}" for name in found]
+    problems = [f"kpis.json differs from the committed reports: {name}" for name in found]
+    return problems or [*range_problems(export), *detail_problems(export)]
+
+
+def range_problems(export: Mapping[str, Any]) -> list[str]:
+    """Missing ranges, and ranges of all months that differ from the KPI views."""
+    months = _months(export)
+    wanted = {f"{first}/{last}" for first in months for last in months if first <= last}
+    whole = (months[0], months[-1])
+    found = [
+        view
+        for view in BEHIND
+        if export["ranges"][view]["rows"].keys() != wanted
+        or _rows_of(export, view, whole) != export["kpis"][view]
+    ]
+    return [f"kpis.json has wrong ranges of months: {view}" for view in found]
+
+
+def detail_problems(export: Mapping[str, Any]) -> list[str]:
+    """KPIs that the orders, items and payments behind them do not add up to."""
+    found = []
+    for view, (detail, keys) in BEHIND.items():
+        by_month = defaultdict(list)
+        for line in _named(export["details"][detail]):
+            by_month[line["calendar_month"]].append(line)
+        for period in export["ranges"][view]["rows"]:
+            first, _, last = period.partition("/")
+            groups = defaultdict(list)
+            for month in by_month:
+                if first <= month <= last:
+                    for line in by_month[month]:
+                        groups[tuple(line[key] for key in keys)].append(line)
+            rows = {
+                tuple(row[key] for key in keys): row
+                for row in _rows_of(export, view, (first, last))
+            }
+            if rows.keys() != groups.keys() or not all(
+                _adds_up(rows[key], lines, detail) for key, lines in groups.items()
+            ):
+                found.append(f"{view} for {period} does not match its {detail}")
+                break
+    return found
+
+
+def _adds_up(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]], detail: str) -> bool:
+    totals: dict[str, float] = {
+        "orders": len({line["order_id"] for line in lines}),
+        "delivered_orders": len({line["order_id"] for line in lines if line["is_delivered"]}),
+        "late_orders": len({line["order_id"] for line in lines if line["is_late"]}),
+        "items": len(lines),
+        "payments": len(lines),
+    }
+    for column in ("item_value", "freight_value", "payment_value", "reviews"):
+        if column in lines[0]:
+            totals[column] = round(sum(line[column] for line in lines), 2)
+    if detail == "detail_orders":  # each line is an order with some items
+        del totals["items"]
+    return all(row[column] == total for column, total in totals.items() if column in row)
+
+
+def _months(export: Mapping[str, Any]) -> list[str]:
+    return sorted(row["calendar_month"] for row in export["kpis"]["kpi_by_month"])
+
+
+def _named(table: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]]
+
+
+def _rows_of(export: Mapping[str, Any], view: str, period: tuple[str, str]) -> list[dict[str, Any]]:
+    """The rows of a KPI view for a range of months."""
+    first, last = period
+    if view in export["ranges"]:
+        table = export["ranges"][view]
+        return _named({**table, "rows": table["rows"][f"{first}/{last}"]})
+    rows: list[dict[str, Any]] = export["kpis"][view]
+    return [row for row in rows if first <= row["calendar_month"] <= last]
 
 
 # ---------------------------------------------------------------- the page
@@ -162,15 +256,38 @@ def open_page(browser: str, address: str) -> tuple[Element, list[str]]:
     return reader.tree.close(), logged
 
 
-def page_problems(export: Mapping[str, Any], page: Element, logged: Sequence[str]) -> list[str]:
-    """Everything that is wrong with the page; empty if it shows ``export``."""
+def page_problems(
+    export: Mapping[str, Any],
+    page: Element,
+    logged: Sequence[str],
+    period: tuple[str, str] | None = None,
+    details: tuple[str, Mapping[str, str]] | None = None,
+) -> list[str]:
+    """Everything that is wrong with the page; empty if it shows ``export``.
+
+    ``period`` is the first and the last month that it was opened with, and ``details``
+    the open list (``orders``, ``items`` or ``payments``) with its filters.
+    """
     found = [f"the browser reports: {line[:300]}" for line in logged]
     if "Synthetic data." not in _text(page.find(".//*[@class='notice']")):
         found.append("the notice about synthetic data is missing")
-    if page.find(".//*[@id='fallback']") is not None:
+    problem = page.find(".//*[@id='problem']")
+    if (
+        page.find(".//*[@id='loading']") is not None
+        or problem is None
+        or problem.get("hidden") is None
+    ):
         return [*found, "the page could not draw the dashboard"]
+    broken = [
+        node.get("id") for node in page.iter("section") if node.get("class", "").endswith("broken")
+    ]
+    if broken:
+        return [*found, f"the page could not draw {', '.join(map(str, broken))}"]
 
-    kpis, checks = export["kpis"], export["checks"]
+    months = _months(export)
+    first, last = period or (months[0], months[-1])
+    kpis = {view: _rows_of(export, view, (first, last)) for view in export["kpis"]}
+    checks = export["checks"]
     finished = datetime.fromisoformat(export["run_finished_at_utc"])
     run = (
         f"Last run: {finished.day} {month_abbr[finished.month]} {finished:%Y, %H:%M} UTC, "
@@ -186,20 +303,68 @@ def page_problems(export: Mapping[str, Any], page: Element, logged: Sequence[str
     overview = {column: kpis["kpi_overview"][0][column] for column in HEADLINES}
     if not _same([overview], [tiles]):
         found.append("the headline numbers are wrong")
-    for chart in ("on-time", "stages"):
-        if page.find(f".//*[@data-chart='{chart}']//svg") is None:
+    for chart in ("trend", "stages"):
+        # Without deliveries there is nothing to draw, and the page says so.
+        content = "svg" if kpis["kpi_overview"][0]["delivered_orders"] else "p[@class='nothing']"
+        if page.find(f".//*[@data-chart='{chart}']//{content}") is None:
             found.append(f"chart {chart!r} is empty")
     for chart, (view, name, column) in BARS.items():
         bars = [
-            {name: item.text or "", column: _text(item.find(".//*[@class='value']"))}
+            {
+                name: _text(item.find(".//*[@class='name']")),
+                column: _text(item.find(".//*[@class='value']")),
+            }
             for item in page.findall(f".//*[@data-chart='{chart}']//li")
         ]
         if not _same([{name: row[name], column: row[column]} for row in kpis[view]], bars):
             found.append(f"chart {chart!r} is wrong")
+    values = [
+        _text(node) for node in page.findall(".//*[@data-chart='sellers']//*[@class='value']")
+    ]
+    best = sorted((row["on_time_pct"] for row in kpis["kpi_by_seller"]), key=_first_highest)
+    if len(values) != len(best[:TOP_SELLERS]) or not all(map(_shows, values, best)):
+        found.append("chart 'sellers' is wrong")
+    if _status_months(page) != _status_counts(export, [m for m in months if first <= m <= last]):
+        found.append("chart 'status-months' is wrong")
     for table, rows in {**kpis, "warnings": export["warnings"]}.items():
         if not _same(rows, _table(page, table)):
             found.append(f"table {table!r} is wrong")
+    dialog = page.find(".//dialog")
+    if dialog is None or (dialog.get("open") is not None) != (details is not None):
+        found.append("the details are open or closed by mistake")
+    elif details is not None:
+        show, filters = details
+        rows = [
+            {
+                name: value
+                for name, value in row.items()
+                if name not in ("calendar_month", "reviews")
+            }
+            for row in _named(export["details"][f"detail_{show}"])
+            if first <= row["calendar_month"] <= last
+            and all(str(row[column]) == value for column, value in filters.items())
+        ]
+        if not _same(rows, _table(page, "details")):
+            found.append("table 'details' is wrong")
     return found
+
+
+def _first_highest(value: float | None) -> float:
+    return 1.0 if value is None else -value
+
+
+def _status_months(page: Element) -> dict[str, list[str]]:
+    lines = page.findall(".//*[@data-chart='status-months']//tbody/tr")
+    return {_text(line[0]).lower(): [_text(cell) for cell in line[1:]] for line in lines}
+
+
+def _status_counts(export: Mapping[str, Any], months: Sequence[str]) -> dict[str, list[str]]:
+    counts: dict[str, list[str]] = {}
+    for index, month in enumerate(months):
+        for row in _rows_of(export, "kpi_by_order_status", (month, month)):
+            cells = counts.setdefault(row["order_status"], [""] * len(months))
+            cells[index] = f"{row['orders']:,}"
+    return counts
 
 
 def _text(node: Element | None) -> str:
@@ -265,7 +430,23 @@ def site_problems(browser: str, site: str, since: datetime | None = None) -> lis
     finished = export["run_finished_at_utc"]
     if since is not None and datetime.fromisoformat(finished) < since:
         return [f"it shows an older pipeline run, finished {finished}"]
-    return [*data_problems(export), *page_problems(export, *open_page(browser, page))]
+    if found := data_problems(export):
+        return [*found, *page_problems(export, *open_page(browser, page))]
+    period = (_months(export)[2], _months(export)[4])
+    months = f"from={period[0]}&to={period[1]}"
+    state = export["details"]["detail_orders"]["rows"][0][3]
+    late: dict[str, str] = {"customer_state": state, "is_late": "1"}
+    for name, fragment, chosen, details in (
+        ("all months", "", None, None),
+        ("some months", months, period, None),
+        ("details", f"show=orders&{urlencode(late)}", None, ("orders", late)),
+        ("details of some months", f"{months}&show=items", period, ("items", {})),
+    ):
+        opened = open_page(browser, f"{page}#{fragment}" if fragment else page)
+        found += [
+            f"{name}: {problem}" for problem in page_problems(export, *opened, chosen, details)
+        ]
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:

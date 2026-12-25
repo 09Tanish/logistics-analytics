@@ -8,6 +8,7 @@
 -- Conventions
 --   * order_measures holds the definitions that several KPIs share, one row
 --     per order. The kpi_* views add its rows up.
+--   * The detail_* views list the rows behind the KPIs, for drill-down.
 --   * Ratios divide totals and are rounded once, at the end. Never use AVG():
 --     TiDB rounds it earlier than MySQL, so the engines would disagree.
 --   * A ratio is NULL if there is nothing to divide by, for example in a month
@@ -31,6 +32,16 @@ SELECT
     o.delivery_days,
     o.delivery_vs_estimate_days,
     CASE WHEN o.is_late = 1 THEN o.delivery_vs_estimate_days END AS days_late,
+    CASE WHEN o.delivery_vs_estimate_days IS NULL THEN 5
+         WHEN o.delivery_vs_estimate_days <= -8 THEN 1
+         WHEN o.delivery_vs_estimate_days <= 0 THEN 2
+         WHEN o.delivery_vs_estimate_days <= 7 THEN 3
+         ELSE 4 END AS delivery_result_order,
+    CASE WHEN o.delivery_vs_estimate_days IS NULL THEN 'not delivered'
+         WHEN o.delivery_vs_estimate_days <= -8 THEN '8+ days early'
+         WHEN o.delivery_vs_estimate_days <= 0 THEN '0-7 days early'
+         WHEN o.delivery_vs_estimate_days <= 7 THEN '1-7 days late'
+         ELSE '8+ days late' END AS delivery_result,
     CASE WHEN o.is_delivered = 1
               AND o.approved_ts IS NOT NULL AND o.delivered_carrier_ts IS NOT NULL
          THEN TIMESTAMPDIFF(SECOND, o.purchase_ts, o.approved_ts)
@@ -206,28 +217,13 @@ GROUP BY p.category_name_english;
 -- One row per delivery result: do late orders get worse reviews?
 CREATE OR REPLACE SQL SECURITY INVOKER VIEW {{warehouse}}.kpi_by_delivery_result AS
 SELECT
-    sort_order,
+    delivery_result_order AS sort_order,
     delivery_result,
     COUNT(*) AS orders,
     CAST(SUM(reviews) AS SIGNED) AS reviews,
     ROUND(SUM(review_score_total) / NULLIF(SUM(reviews), 0), 2) AS avg_review_score
-FROM (
-    SELECT
-        CASE WHEN delivery_vs_estimate_days IS NULL THEN 5
-             WHEN delivery_vs_estimate_days <= -8 THEN 1
-             WHEN delivery_vs_estimate_days <= 0 THEN 2
-             WHEN delivery_vs_estimate_days <= 7 THEN 3
-             ELSE 4 END AS sort_order,
-        CASE WHEN delivery_vs_estimate_days IS NULL THEN 'not delivered'
-             WHEN delivery_vs_estimate_days <= -8 THEN '8+ days early'
-             WHEN delivery_vs_estimate_days <= 0 THEN '0-7 days early'
-             WHEN delivery_vs_estimate_days <= 7 THEN '1-7 days late'
-             ELSE '8+ days late' END AS delivery_result,
-        reviews,
-        review_score_total
-    FROM {{warehouse}}.order_measures
-) AS m
-GROUP BY sort_order, delivery_result;
+FROM {{warehouse}}.order_measures
+GROUP BY delivery_result_order, delivery_result;
 
 -- One row per payment type. An order can use several.
 CREATE OR REPLACE SQL SECURITY INVOKER VIEW {{warehouse}}.kpi_by_payment_type AS
@@ -252,3 +248,67 @@ SELECT
     SUM(freight_value) AS freight_value
 FROM {{warehouse}}.order_measures
 GROUP BY order_status;
+
+-- One row per order. is_delivered = 1 marks the orders that delivered_orders
+-- counts, and is_late = 1 those that late_orders counts.
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW {{warehouse}}.detail_orders AS
+SELECT
+    o.order_id,
+    m.purchase_date,
+    m.calendar_month,
+    m.customer_state,
+    m.order_status,
+    m.delivery_result,
+    o.is_delivered,
+    o.is_late,
+    m.delivery_days,
+    m.delivery_vs_estimate_days,
+    o.item_count AS items,
+    m.item_value,
+    m.freight_value,
+    m.reviews,
+    ROUND(m.review_score_total / NULLIF(m.reviews, 0), 2) AS avg_review_score
+FROM {{warehouse}}.order_measures AS m
+JOIN {{warehouse}}.fact_orders AS o ON o.order_key = m.order_key;
+
+-- One row per item, with its order: the rows behind sellers, routes and categories.
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW {{warehouse}}.detail_items AS
+SELECT
+    o.order_id,
+    i.order_item_id,
+    m.purchase_date,
+    m.calendar_month,
+    m.customer_state,
+    m.order_status,
+    m.delivery_result,
+    o.is_delivered,
+    o.is_late,
+    s.seller_id,
+    COALESCE(s.state, 'unknown') AS seller_state,
+    p.category_name_english AS category,
+    i.price AS item_value,
+    i.freight_value
+FROM {{warehouse}}.fact_order_items AS i
+JOIN {{warehouse}}.order_measures AS m ON m.order_key = i.order_key
+JOIN {{warehouse}}.fact_orders AS o ON o.order_key = i.order_key
+JOIN {{warehouse}}.dim_seller AS s ON s.seller_key = i.seller_key
+JOIN {{warehouse}}.dim_product AS p ON p.product_key = i.product_key;
+
+-- One row per payment, with its order: the rows behind the payment types.
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW {{warehouse}}.detail_payments AS
+SELECT
+    o.order_id,
+    p.payment_sequential,
+    m.purchase_date,
+    m.calendar_month,
+    m.customer_state,
+    m.order_status,
+    m.delivery_result,
+    o.is_delivered,
+    o.is_late,
+    p.payment_type,
+    p.payment_installments,
+    p.payment_value
+FROM {{warehouse}}.fact_payments AS p
+JOIN {{warehouse}}.order_measures AS m ON m.order_key = p.order_key
+JOIN {{warehouse}}.fact_orders AS o ON o.order_key = p.order_key;

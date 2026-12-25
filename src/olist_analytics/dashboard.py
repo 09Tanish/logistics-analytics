@@ -7,7 +7,8 @@ and stops unless their latest run is synthetic and passed the data-quality
 checks (see :mod:`olist_analytics.kpi_export`). Then it writes to DIR
 (default ``site``, which Git ignores):
 
-* ``kpis.json``   all KPI views, the run time and the check results
+* ``kpis.json``   the KPIs of every range of months, the orders behind them, the run
+  time and the check results
 * ``index.html``  the page in ``dashboard/`` with its style, script and the same
   data inside, so that it also opens straight from disk
 
@@ -32,17 +33,20 @@ from olist_analytics.config import ConfigError, load_settings
 from olist_analytics.db import is_not_found, make_engine
 from olist_analytics.kpi_export import LOAD_SAMPLE, ExportError, bi_settings, export_kpis
 
+# The page has one script: these files in this order.
+SCRIPTS = ("format", "elements", "data", "charts", "tables", "details", "app")
+
 
 def build_page(source: Path, data: str) -> str:
-    """The template in ``source`` with its style, its script and ``data`` (JSON) put in.
+    """The template in ``source`` with its style, its scripts and ``data`` (JSON) put in.
 
     The Content Security Policy names the hashes of this style and script, so a
     browser runs nothing else, and it forbids loading anything.
     """
-    style, script, template = (
-        (source / name).read_text(encoding="utf-8")
-        for name in ("style.css", "app.js", "index.html")
+    style, template = (
+        (source / name).read_text(encoding="utf-8") for name in ("style.css", "index.html")
     )
+    script = "\n".join((source / f"{name}.js").read_text(encoding="utf-8") for name in SCRIPTS)
     parts = {
         "style": style,
         "style_hash": _csp_hash(style),
@@ -78,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = replace(settings, db=settings.db.with_schema_prefix(TEST_PREFIX))
         pipeline, bi = make_engine(settings), make_engine(bi_settings(settings))
         try:
-            export = export_kpis(pipeline, bi, settings.db)
+            export = export_kpis(pipeline, bi, settings.db, settings.project_root)
         finally:
             pipeline.dispose()
             bi.dispose()

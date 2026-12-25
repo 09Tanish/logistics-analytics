@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import threading
 from base64 import b64encode
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -19,6 +18,7 @@ from typing import Any
 
 import pytest
 
+import kpi_model
 from helpers import ROOT, load_ci_script
 from olist_analytics import dashboard
 from olist_analytics.config import Settings, load_settings
@@ -31,13 +31,9 @@ verify_dashboard = load_ci_script("verify_dashboard")
 
 
 @pytest.fixture
-def export() -> dict[str, Any]:
-    """The export that the committed reports describe."""
-    return {
-        **verify_dashboard.committed_export(),
-        "run_finished_at_utc": "2026-01-02T03:04:05Z",
-        "database": "MySQL 8.0",
-    }
+def export(dashboard_export: dict[str, Any]) -> dict[str, Any]:
+    copied: dict[str, Any] = json.loads(json.dumps(dashboard_export))
+    return copied
 
 
 def _page(export: dict[str, Any]) -> str:
@@ -159,15 +155,6 @@ def test_the_command_stops_before_connecting_without_the_read_only_account(
 
 
 # ---------------------------------------------------------------- the page in a browser
-@pytest.fixture(scope="module")
-def browser() -> str:
-    found = verify_dashboard.find_browser()
-    if found is None and os.environ.get("OLIST_REQUIRE_BROWSER") != "1":
-        pytest.skip("Google Chrome or Chromium not found; the page itself is not tested.")
-    assert found is not None, "OLIST_REQUIRE_BROWSER=1 but there is no browser"
-    return str(found)
-
-
 def _problems(browser: str, folder: Path, page: str, export: dict[str, Any]) -> list[str]:
     path = folder / "index.html"
     path.write_text(page, encoding="utf-8")
@@ -184,20 +171,27 @@ def test_the_page_shows_the_whole_export(
 
 
 def test_the_page_copes_with_data_that_the_sample_lacks(
-    browser: str, tmp_path: Path, export: dict[str, Any]
+    browser: str, tmp_path: Path, sample_dir: Path, export: dict[str, Any]
 ) -> None:
     """No warnings, nothing to divide by, unknown names, and text that looks like HTML."""
     export["checks"] = {"total": 156, "passed": 156, "failed": 0, "warnings": 0}
     export["warnings"] = []
-    kpis = export["kpis"]
-    for view in ("kpi_by_month", "kpi_delivery_stages_by_month"):  # a month without deliveries
-        kpis[view][3] |= dict.fromkeys(
-            column for column in kpis[view][3] if column.startswith(("avg_", "on_time"))
-        )
-    kpis["kpi_by_customer_state"][0] |= {"customer_state": "unknown", "on_time_pct": None}
-    kpis["kpi_by_delivery_result"][4]["avg_review_score"] = None
-    kpis["kpi_by_category"][0]["category"] = "<b>bold</b></script>"
+    facts = kpi_model.read_sample(sample_dir)
+    for order in facts.orders:
+        if order["month"] == "2017-04":  # a month without deliveries
+            order |= {"status": "shipped", "late_by": None, "delivery_days": None, "stages": None}
+        if order["state"] == "SP":
+            order["state"] = "unknown"
+        if order["late_by"] is None:
+            order["scores"] = []
+    for item in facts.items:
+        if item["category"] == "toys":
+            item["category"] = "<b>bold</b></script>"
+    export |= kpi_model.export(facts)
     assert _problems(browser, tmp_path, _page(export), export) == []
+    page = (tmp_path / "index.html").as_uri()
+    opened = verify_dashboard.open_page(browser, f"{page}#from=2017-04&to=2017-04")
+    assert verify_dashboard.page_problems(export, *opened, ("2017-04", "2017-04")) == []
 
 
 @pytest.mark.parametrize(
@@ -205,8 +199,21 @@ def test_the_page_copes_with_data_that_the_sample_lacks(
     [
         ("index.html", "Synthetic data.", "", "the notice about synthetic data is missing"),
         ("app.js", "time.slice(0, 5)", "time.slice(3, 8)", "the run time or the check counts"),
-        ("app.js", "  onTimeChart();\n", "", "chart 'on-time' is empty"),
+        (
+            "app.js",
+            'chart(monthChart, "trend"',
+            'void ("trend"',
+            "chart 'trend' is empty",
+        ),
         ("app.js", 'column: "orders_pct"', 'column: "orders"', "chart 'status' is wrong"),
+        ("app.js", "const TOP = 10;", "const TOP = 9;", "chart 'sellers' is wrong"),
+        ("app.js", "last: value })", "last: view.last })", "chart 'status-months' is wrong"),
+        (
+            "app.js",
+            "function drawRoutes() {",
+            "function drawRoutes() { no;",
+            "the page could not draw routes",
+        ),
     ],
 )
 def test_the_verification_finds_a_mistake_in_the_page(
@@ -229,9 +236,9 @@ def test_the_verification_finds_a_mistake_in_the_page(
 @pytest.mark.parametrize(
     ("before", "after", "problem"),
     [
-        ('"on_time_pct":69.1,', '"on_time_pct":96.1,', "the headline numbers are wrong"),
-        ('"late_orders":108,', '"late_orders":109,', "table 'kpi_overview' is wrong"),
-        ('"kpi_by_route":', '"kpi_by_road":', "the page could not draw the dashboard"),
+        ("349,108,69.1,", "349,108,96.1,", "the headline numbers are wrong"),
+        ("349,108,69.1,", "349,109,69.1,", "table 'kpi_overview' is wrong"),
+        ('"kpis":{', '"kpis":{,', "the page could not draw the dashboard"),
         # Blocked by the page's own security policy:
         ('"use strict";', '"use strict" ;', "the browser reports: "),
         ("<main hidden>", '<main hidden><img src="https://example.com/">', "the browser reports: "),
@@ -264,6 +271,40 @@ def test_the_verification_compares_the_data_with_the_committed_reports(
         "kpi_by_seller",
         "kpi_by_road",
     ]
+
+
+@pytest.mark.parametrize(
+    ("part", "change", "problem"),
+    [
+        ("ranges", lambda t: t["kpi_by_seller"]["rows"].pop("2017-02/2017-05"), "wrong ranges"),
+        (
+            "ranges",
+            lambda t: t["kpi_by_route"]["rows"].update({"2017-01/2018-08": []}),
+            "wrong ranges of months: kpi_by_route",
+        ),
+        (
+            "ranges",
+            lambda t: t["kpi_overview"]["rows"]["2017-02/2017-05"][0].__setitem__(4, 99),
+            "kpi_overview for 2017-02/2017-05 does not match its detail_orders",
+        ),
+        (
+            "details",
+            lambda t: t["detail_items"]["rows"].pop(),
+            "does not match its detail_items",
+        ),
+        (
+            "details",
+            lambda t: t["detail_payments"]["rows"][7].__setitem__(-1, 0.01),
+            "does not match its detail_payments",
+        ),
+    ],
+)
+def test_the_verification_adds_up_the_details_of_every_range(
+    export: dict[str, Any], part: str, change: Callable[[dict[str, Any]], object], problem: str
+) -> None:
+    change(export[part])
+    found = verify_dashboard.data_problems(export)
+    assert any(problem in line for line in found), found
 
 
 # ---------------------------------------------------------------- the public page
@@ -330,7 +371,7 @@ def test_the_check_waits_until_the_new_page_is_public(
     assert [line.split(":")[1] for line in lines] == [
         " not yet (HTTPError",
         " not yet (it shows an older pipeline run, finished 2026-01-01T03",
-        " not yet (the run time or the check counts are wrong)",
+        " not yet (all months",
         " the dashboard shows 10 KPI views and the results of 156 checks, equal to the "
         "committed reports (synthetic data)",
     ]
@@ -359,7 +400,7 @@ def test_the_check_of_the_public_page_gives_up(
 ) -> None:
     monkeypatch.setattr(verify_dashboard, "PATIENCE", 0)
     good = _site(export)
-    altered = {**good, "": good[""].replace('"on_time_pct":69.1,', '"on_time_pct":96.1,')}
+    altered = {**good, "": good[""].replace("349,108,69.1,", "349,108,96.1,")}
     other = _site({**export, "checks": {**export["checks"], "total": 155}})
     sites = {"good": good, "altered": altered, "other data": other, "missing": {}}
     website.versions = [sites[page]]
