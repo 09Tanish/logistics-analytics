@@ -8,14 +8,16 @@ It covers:
 - **MySQL 8 warehouse**: raw, staging and warehouse layers, ending in a star schema.
 - **Data quality**: 156 automated checks with Markdown/JSON reports.
 - **SQL analytics**: logistics and business KPIs exposed as views.
-- **Web dashboard**: [one page](https://09tanish.github.io/logistics-analytics/) with the KPIs of the synthetic sample.
+- **Web dashboard**: one page with the KPIs of the synthetic sample. CI builds it
+  as a [download](docs/DASHBOARD.md#open-the-page-from-ci).
 - **Power BI**: dashboards on top of the warehouse views (later phase).
 
 > **Status: Phase 2 (KPIs and cloud access) is under way.** Done: the three-layer
 > MySQL pipeline with cleaning, audit trail, data-quality checks and star schema
 > (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), the KPI views
-> ([docs/KPIS.md](docs/KPIS.md)) and a [web dashboard](https://09tanish.github.io/logistics-analytics/)
-> on synthetic data ([docs/DASHBOARD.md](docs/DASHBOARD.md)).
+> ([docs/KPIS.md](docs/KPIS.md)) and a web dashboard on synthetic data
+> ([docs/DASHBOARD.md](docs/DASHBOARD.md)). The dashboard is not online:
+> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred).
 
 ## Architecture
 
@@ -36,8 +38,6 @@ It covers:
  data-quality checks on all layers ─► reports/
                 ▼  only if none failed, and only for synthetic data
  web dashboard  one page built from one data file (dashboard/ ─► site/)
-                ▼  only if every CI job passed
- GitHub Pages   the public page
 ```
 
 Synthetic data and tests use separate schemas (`olist_test_raw`,
@@ -47,7 +47,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 
 ```
 ├── .devcontainer/         browser development with GitHub Codespaces
-├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB, publishing
+├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB
 ├── config/                account templates for MySQL and TiDB (no secrets)
 ├── dashboard/             the web page: template, style and script
 ├── data/
@@ -181,7 +181,7 @@ olist-dashboard                              # the page: site/index.html
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request, on **synthetic data
-only**. It uses no secrets:
+only**. It uses no secrets and no cloud services:
 
 - ruff, strict mypy and the repository guard;
 - unit tests on Python 3.11, 3.12 and 3.13 (Linux), and on Windows after
@@ -199,10 +199,8 @@ and hash for Python 3.11 – 3.13 on Windows and Linux. Only prebuilt wheels are
 accepted, so installing them never runs unpinned build tools. The command to
 regenerate it is at the top of `requirements.in`.
 
-After a merge into the base branch, CI also puts the dashboard from the MySQL 8.4
-job online with GitHub Pages, if every job has passed, and then checks the public
-page ([How it goes online](docs/DASHBOARD.md#how-it-goes-online)). Pull requests
-publish nothing.
+CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a download
+([Open the page from CI](docs/DASHBOARD.md#open-the-page-from-ci)).
 
 ## Everyday commands
 
@@ -257,8 +255,7 @@ publish nothing.
   synthetic example reports in `docs/reports/` are committed.
 - **The web dashboard only shows synthetic data.** `olist-dashboard` reads only the
   test schemas, stops unless their data is marked synthetic and every check ran
-  without a failure, and labels the page. CI publishes only the page it built
-  from the committed sample, and only one job has the right to publish.
+  without a failure, and labels the page.
 - **Safe identifiers.** Schema names are validated before they are used in
   SQL.
 
@@ -270,7 +267,7 @@ publish nothing.
 | 1 | Project foundation; profiling, raw/staging/warehouse layers, cleaning, data quality, dimensional model | ✅ |
 | 2 | KPI views, read-only account and browser development | ✅ |
 | 2 | Web dashboard on synthetic data, built and checked in CI | ✅ |
-| 2 | Dashboard online with GitHub Pages | ✅ |
+| 2 | Public hosting of the dashboard | deferred |
 | 2 | Cloud database with a weekly run | ⏳ |
 | later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
 
