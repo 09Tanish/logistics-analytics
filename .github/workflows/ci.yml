@@ -1,7 +1,9 @@
 # Continuous integration. SYNTHETIC data only (data/sample, committed).
 #
-# Uses no secrets and no cloud services: every database is a throwaway
-# container on the runner, with passwords generated during the job.
+# Uses no secrets: every database is a throwaway container on the runner, with
+# passwords generated during the job. If every job passes on the base branch, the
+# dashboard goes online with GitHub Pages. Other branches and pull requests
+# publish nothing.
 name: CI
 
 on:
@@ -119,6 +121,9 @@ jobs:
       OLIST_DISPOSABLE_DB: "1" # allows provisioning and the destructive permission test
       OLIST_REQUIRE_DB_TESTS: "1" # a skipped database test fails the job
       OLIST_RAW_DATA_DIR: /nonexistent # original data must never be needed here
+    outputs: # set by one engine only, see "Name the page to publish"
+      artifact: ${{ steps.page.outputs.artifact }}
+      run_finished: ${{ steps.page.outputs.run_finished }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,11 +151,24 @@ jobs:
         run: python scripts/ci/verify_quality_report.py ci-reports --label "${{ matrix.engine }}"
       - name: Verify that every KPI equals the committed report
         run: python scripts/ci/verify_kpis.py --label "${{ matrix.engine }}"
-      # The page stays on the runner: this workflow publishes nothing.
       - name: Build the dashboard with the read-only account
         run: olist-dashboard --output "$RUNNER_TEMP/site"
       - name: Verify the dashboard in Chrome
         run: python scripts/ci/verify_dashboard.py "$RUNNER_TEMP/site" --label "${{ matrix.engine }}"
+      # MySQL 8 is the reference, so only its page goes online. The number of the
+      # attempt is in the name because two pages with one name cannot be published.
+      - name: Name the page to publish
+        id: page
+        if: matrix.engine == 'MySQL 8.4' && github.ref == 'refs/heads/feature/phase-1-foundation'
+        run: |
+          jq -er '"run_finished=" + .run_finished_at_utc' "$RUNNER_TEMP/site/kpis.json" >> "$GITHUB_OUTPUT"
+          echo "artifact=dashboard-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Hand the page to the publishing job
+        if: steps.page.outputs.artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: ${{ steps.page.outputs.artifact }}
+          path: ${{ runner.temp }}/site
       - name: Integration tests
         run: python -m pytest -m "integration and not real_data"
 
@@ -193,3 +211,41 @@ jobs:
         env:
           SUCCEEDED: ${{ needs.static.result == 'success' && needs.unit.result == 'success' && needs.windows.result == 'success' && needs.database.result == 'success' && needs.container.result == 'success' }}
         run: test "$SUCCEEDED" = "true"
+
+  publish:
+    # Needs Settings > Pages > Source: GitHub Actions. The only job with write
+    # access, so it runs nothing but GitHub's own action.
+    name: Publish the dashboard
+    needs: [database, ci-passed]
+    if: github.ref == 'refs/heads/feature/phase-1-foundation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write # proves to GitHub Pages which branch this is
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency: github-pages
+    outputs:
+      address: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.database.outputs.artifact }}
+
+  online:
+    name: Check the public dashboard
+    needs: [database, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the public page in Chrome
+        env:
+          ADDRESS: ${{ needs.publish.outputs.address }}
+          RUN_FINISHED: ${{ needs.database.outputs.run_finished }}
+        run: python3 scripts/ci/verify_dashboard.py "$ADDRESS" --since "$RUN_FINISHED" --label "Public page"

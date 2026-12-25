@@ -7,10 +7,13 @@ import json
 import os
 import re
 import shutil
+import threading
 from base64 import b64encode
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -168,7 +171,8 @@ def browser() -> str:
 def _problems(browser: str, folder: Path, page: str, export: dict[str, Any]) -> list[str]:
     path = folder / "index.html"
     path.write_text(page, encoding="utf-8")
-    found = verify_dashboard.page_problems(export, *verify_dashboard.open_page(browser, path))
+    opened = verify_dashboard.open_page(browser, path.as_uri())
+    found = verify_dashboard.page_problems(export, *opened)
     assert isinstance(found, list)
     return found
 
@@ -260,3 +264,116 @@ def test_the_verification_compares_the_data_with_the_committed_reports(
         "kpi_by_seller",
         "kpi_by_road",
     ]
+
+
+# ---------------------------------------------------------------- the public page
+class Website(ThreadingHTTPServer):
+    """Stands in for GitHub Pages: every request for ``kpis.json`` moves to the next version."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _Answer)
+        self.address = f"http://localhost:{self.server_port}/project/"
+        self.versions: list[dict[str, str]] = []
+        self.shown: dict[str, str] = {}
+        self.requested: set[str] = set()
+
+
+class _Answer(BaseHTTPRequestHandler):
+    server: Website
+
+    def do_GET(self) -> None:
+        site, name = self.server, self.path.removeprefix("/project/")
+        site.requested.add(name)
+        if name == "kpis.json" and site.versions:
+            site.shown = site.versions.pop(0)
+        self.send_response(200 if name in site.shown else 404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(site.shown.get(name, "").encode())
+
+    def log_message(self, *args: object) -> None: ...
+
+
+@pytest.fixture
+def website() -> Iterator[Website]:
+    with Website() as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield server
+        server.shutdown()
+
+
+def _site(export: dict[str, Any]) -> dict[str, str]:
+    return {"kpis.json": json.dumps(export), "": _page(export)}
+
+
+def _verify(website: Website, since: str) -> int:
+    code = verify_dashboard.main([website.address, "--since", since, "--label", "Public page"])
+    assert isinstance(code, int)
+    return code
+
+
+def test_the_check_waits_until_the_new_page_is_public(
+    browser: str,
+    website: Website,
+    export: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(verify_dashboard, "PATIENCE", 20)
+    monkeypatch.setattr(verify_dashboard, "PAUSE", 0)
+    old = _site({**export, "run_finished_at_utc": "2026-01-01T03:04:05Z"})
+    new = _site(export)
+    # Nothing there, the last page, the new data beside the last page, the new page.
+    website.versions = [{}, old, {**old, "kpis.json": new["kpis.json"]}, new]
+    assert _verify(website, export["run_finished_at_utc"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split(":")[1] for line in lines] == [
+        " not yet (HTTPError",
+        " not yet (it shows an older pipeline run, finished 2026-01-01T03",
+        " not yet (the run time or the check counts are wrong)",
+        " the dashboard shows 10 KPI views and the results of 156 checks, equal to the "
+        "committed reports (synthetic data)",
+    ]
+    assert website.requested == {"kpis.json", ""}
+
+
+@pytest.mark.parametrize(
+    ("page", "since", "code", "problem"),
+    [
+        ("good", "2026-01-02T03:04:06Z", 1, "older pipeline run"),
+        ("altered", "2026-01-02T03:04:05Z", 1, "the headline numbers are wrong"),
+        ("other data", "2026-01-02T03:04:05Z", 1, "differs from the committed reports: checks"),
+        ("missing", "2026-01-02T03:04:05Z", 2, "HTTPError"),
+    ],
+)
+def test_the_check_of_the_public_page_gives_up(
+    browser: str,
+    website: Website,
+    export: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    page: str,
+    since: str,
+    code: int,
+    problem: str,
+) -> None:
+    monkeypatch.setattr(verify_dashboard, "PATIENCE", 0)
+    good = _site(export)
+    altered = {**good, "": good[""].replace('"on_time_pct":69.1,', '"on_time_pct":96.1,')}
+    other = _site({**export, "checks": {**export["checks"], "total": 155}})
+    sites = {"good": good, "altered": altered, "other data": other, "missing": {}}
+    website.versions = [sites[page]]
+    assert _verify(website, since) == code
+    assert problem in capsys.readouterr().err
+
+
+def test_the_check_of_a_folder_does_not_wait(
+    browser: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(verify_dashboard.time, "sleep")
+    assert verify_dashboard.main([str(tmp_path)]) == 2
+
+
+def test_the_check_needs_to_know_which_run_to_expect(website: Website) -> None:
+    with pytest.raises(SystemExit, match="2"):  # the workflow passed on an empty value
+        _verify(website, "")

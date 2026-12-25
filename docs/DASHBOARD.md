@@ -4,8 +4,7 @@ One web page with the KPIs of the **synthetic** sample. Its numbers are random
 test data and say nothing about the real Olist business; a notice that stays at
 the top of the page says so.
 
-The page is **not published**. CI builds and checks it, and you can open it in a
-codespace or on your own computer.
+**Online: <https://09tanish.github.io/logistics-analytics/>.** Anyone with the link can open it.
 
 ## Build and open it
 
@@ -22,6 +21,32 @@ your own computer you can also open `site/index.html` straight from the disk.
 `olist-dashboard` needs the read-only account
 ([Database permissions](DATA_ENGINEERING.md#database-permissions)) and its password
 in `OLIST_DB_BI_PASSWORD`. A codespace has both.
+
+## How it goes online
+
+GitHub Pages serves the page, and only CI puts it there. After every merge into
+`feature/phase-1-foundation`, once **every** CI job has passed:
+
+1. The job `publish` puts the page online that the MySQL 8.4 job built and checked.
+   MySQL 8 is the reference, so a page from another database is never published.
+2. The job `online` opens the public address in Chrome and compares the page with the
+   committed reports. GitHub may show the previous page for up to ten minutes, so
+   it waits up to twelve.
+
+If a CI job fails, nothing is published and the last good page stays online. Pull
+requests and other branches publish nothing.
+
+| To | On GitHub |
+|---|---|
+| Allow publishing (once) | **Settings → Pages → Build and deployment → Source: GitHub Actions**. Ignore the workflows that GitHub then suggests |
+| Publish again | **Actions → CI → Run workflow**, branch `feature/phase-1-foundation` |
+| Take the page offline | **Settings → Pages**, menu beside the address, **Unpublish site**. The next successful run on the base branch publishes it again |
+| Keep it offline | **Settings → Pages → Source: Deploy from a branch**, branch **None**, **Save**. The job `publish` then fails until you allow publishing again |
+
+Without the first setting, `publish` fails and nothing goes online. Change the
+setting, then publish again.
+
+GitHub logs the IP addresses of visitors. The page itself collects nothing.
 
 ## When it refuses
 
@@ -87,6 +112,7 @@ JavaScript without libraries.
   `python scripts/ci/verify_dashboard.py site` opens the page in Chrome without
   a network. It passes only if the data equals the committed reports, the browser
   reports no error, and every headline number, bar and table cell equals the data.
+  The public page has to pass the same check; the script also takes its address.
 - The tests plant mistakes. A failed check, data that is not synthetic or checks
   that did not run must stop the build. A page with a wrong number, no notice or
   an altered script must not pass.
