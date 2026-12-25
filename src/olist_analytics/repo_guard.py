@@ -106,8 +106,12 @@ def _is_placeholder(value: bytes) -> bool:
     text = value.decode("utf-8", "replace").strip().strip("'\"").strip()
     if text.lower() in PLACEHOLDERS:
         return True
-    # <placeholder>, ${VAR} / $VAR, %VAR%, and {name} format fields are not literals.
-    pattern = r"<[^<>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Z_]+%|\{[A-Za-z_][A-Za-z0-9_]*\}"
+    # <placeholder>, ${VAR} / $VAR, %VAR%, {name} format fields and the name of a secret on
+    # GitHub are not literals.
+    pattern = (
+        r"<[^<>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%[A-Z_]+%|\{[A-Za-z_][A-Za-z0-9_]*\}"
+        r"|\$\{\{ secrets\.[A-Z_]+ \}\}"
+    )
     return bool(re.fullmatch(pattern, text))
 
 

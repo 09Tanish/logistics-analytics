@@ -22,6 +22,7 @@ from helpers import load_ci_script
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 REPORTS = ROOT / "docs" / "reports"
+BASE = "feature/phase-1-foundation"
 
 
 # ---------------------------------------------------------------- workflow
@@ -31,15 +32,97 @@ def _jobs() -> dict[str, str]:
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def test_workflow_has_no_secrets_and_only_read_access() -> None:
-    assert "secrets." not in WORKFLOW
-    assert "github.token" not in WORKFLOW
+def _steps(job: str) -> dict[str, str]:
+    """The text of the job's named steps, by name and in order."""
+    parts = re.split(r"^      - name: (.+)\n", _jobs()[job], flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_workflow_has_only_read_access() -> None:
     assert "pull_request_target" not in WORKFLOW
     assert "\npermissions:\n  contents: read\n\n" in WORKFLOW
-    assert WORKFLOW.count("permissions:") == 1
+    check = _jobs()["secret-access"]
+    assert "\n    permissions:\n      contents: read\n      actions: read #" in check
+    assert WORKFLOW.count("permissions:") == 2
+    assert WORKFLOW.count("github.token") == check.count("github.token") == 1
     assert ": write" not in WORKFLOW
     checkouts = WORKFLOW.count("actions/checkout@")
     assert checkouts == WORKFLOW.count("persist-credentials: false") > 0
+
+
+SECRETS = ["TIDB_HOST", "TIDB_PREFIX", "TIDB_APP_PASSWORD", "TIDB_BI_PASSWORD"]
+
+
+def test_only_the_cloud_job_gets_secrets() -> None:
+    others = "".join(text for job, text in _jobs().items() if job != "cloud")
+    asked = " || ".join(f"secrets.{name} != ''" for name in SECRETS)
+    assert f"          REPOSITORY_SECRETS: ${{{{ {asked} }}}}\n" in _jobs()["secret-access"]
+    assert others.count("secrets") == len(SECRETS)
+    cloud = _jobs()["cloud"]
+    assert set(re.findall(r"secrets\.(\w+)", cloud)) == set(SECRETS)
+    assert "secrets[" not in cloud
+    assert "toJSON" not in cloud
+
+
+def test_each_cloud_step_gets_only_the_passwords_it_needs() -> None:
+    cloud, steps = _jobs()["cloud"], _steps("cloud")
+    job, first = cloud.split("    steps:\n")
+    assert "_PASSWORD" not in job + first.split("      - name: ")[0]
+    app = "          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}"
+    bi = "          OLIST_DB_BI_PASSWORD: ${{ secrets.TIDB_BI_PASSWORD }}"
+    given = {
+        name: [line for line in text.splitlines() if "PASSWORD" in line]
+        for name, text in steps.items()
+    }
+    assert given == {
+        "Install locked dependencies": [],
+        "Check the settings and wait for the database": [app, bi],
+        "Run the pipeline on synthetic data": [app],
+        "Verify all 156 data-quality checks": [],
+        "Verify that every KPI equals the committed report": [app],
+        "Verify that raw data is insert-only": [app],
+        "Verify the CHECK rules and the limits of the read-only account": [app, bi],
+        "Build the dashboard with the read-only account": [app, bi],
+        "Verify the dashboard in Chrome": [],
+    }
+
+
+def test_the_cloud_copy_is_loaded_only_from_the_base_branch_after_every_check() -> None:
+    cloud = _jobs()["cloud"]
+    assert "    needs: [secret-access, ci-passed]\n" in cloud
+    condition = f"github.ref == 'refs/heads/{BASE}' && needs.secret-access.outputs.ready == 'true'"
+    assert f"    if: {condition}\n" in cloud
+    assert "    environment:\n      name: tidb-cloud\n" in cloud
+    check = _jobs()["secret-access"]
+    assert f"--environment tidb-cloud --branch {BASE}\n" in check
+    assert "      ready: ${{ steps.rule.outputs.ready }}\n" in check
+    assert "        id: rule\n" in check
+    assert "\n    if:" not in check
+
+
+def test_a_load_of_the_cloud_copy_is_never_cut_short_or_doubled() -> None:
+    assert f"  cancel-in-progress: ${{{{ github.ref != 'refs/heads/{BASE}' }}}}\n" in WORKFLOW
+    assert "    concurrency:\n      group: cloud-copy #" in _jobs()["cloud"]
+    assert "      cancel-in-progress: false\n" in _jobs()["cloud"]
+
+
+def test_the_cloud_job_cannot_empty_the_copy() -> None:
+    """The integration tests drop every table, and only throwaway servers are provisioned."""
+    commands = re.findall(r"run: (.+)", _jobs()["cloud"].split("name: Install")[1])
+    assert commands.pop(0) == "|"  # the installation
+    assert commands == [
+        "python scripts/ci/connect_cloud.py",
+        "olist-pipeline run --sample --schema-prefix olist_test --reports ci-reports",
+        'python scripts/ci/verify_quality_report.py ci-reports --label "TiDB Cloud"',
+        'python scripts/ci/verify_kpis.py --label "TiDB Cloud"',
+        "olist-admin check-permissions --schema-prefix olist_test",
+        'python scripts/ci/verify_server_rules.py --label "TiDB Cloud"',
+        'olist-dashboard --output "$RUNNER_TEMP/site"',
+        'python scripts/ci/verify_dashboard.py "$RUNNER_TEMP/site" --label "TiDB Cloud"',
+    ]
+    for name in ("OLIST_DISPOSABLE_DB", "OLIST_DB_ADMIN", "OLIST_DB_SSL_CA"):
+        assert name not in _jobs()["cloud"]
+    assert "OLIST_RAW_DATA_DIR: /nonexistent" in _jobs()["cloud"]
 
 
 def test_workflow_pins_actions_and_images_by_digest() -> None:
@@ -80,9 +163,9 @@ def test_workflow_cannot_skip_database_or_browser_tests() -> None:
     assert "|| true" not in WORKFLOW
 
 
-def test_the_final_check_covers_every_job() -> None:
+def test_the_final_check_covers_every_job_before_it() -> None:
     jobs = list(_jobs())
-    assert jobs.pop() == "ci-passed"
+    assert [jobs.pop(), jobs.pop()] == ["cloud", "ci-passed"]
     final = _jobs()["ci-passed"]
     needs = re.search(r"needs: \[(.+)\]", final)
     assert needs is not None
@@ -161,7 +244,7 @@ def test_locked_installs_accept_only_prebuilt_wheels() -> None:
             if "--require-hashes" in line:
                 found += 1
                 assert "--only-binary=:all:" in line, f"{name}: {line.strip()}"
-    assert found == 6
+    assert found == 7
 
 
 def _requirements(name: str) -> list[Requirement]:

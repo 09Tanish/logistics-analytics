@@ -4,15 +4,21 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import MagicMock
 
+import pymysql
 import pytest
+from sqlalchemy import TextClause
+from sqlalchemy.exc import OperationalError
 
+from helpers import REMOTE
 from olist_analytics.admin import (
     DEFAULT_ADMIN_USER,
     MUTATING,
     RAW_REQUIRED,
     AdminError,
     admin_settings,
+    check_raw_permissions,
 )
 from olist_analytics.config import Settings, load_settings
 from olist_analytics.db import split_sql_statements
@@ -63,6 +69,30 @@ def test_required_raw_rights_exclude_every_mutation() -> None:
     assert {"SELECT", "INSERT"} == RAW_REQUIRED
     assert {"UPDATE", "DELETE", "DROP", "ALTER"} <= MUTATING
     assert not RAW_REQUIRED & MUTATING
+
+
+@pytest.mark.parametrize(
+    ("host", "drop", "ok"),
+    [("127.0.0.1", ", DROP", True), (REMOTE, ", DROP", False), (REMOTE, "", True)],
+)
+def test_a_copy_on_another_computer_cannot_lose_its_raw_tables(
+    settings: Settings, host: str, drop: str, ok: bool
+) -> None:
+    """Tests reset the raw tables, but only on this computer."""
+
+    def execute(statement: TextClause) -> MagicMock:
+        if str(statement) != "SHOW GRANTS":  # the probes of UPDATE and DELETE
+            raise OperationalError("", None, pymysql.err.OperationalError(1142, "denied"))
+        rights = f"SELECT, INSERT, CREATE, REFERENCES{drop}"
+        line = f"GRANT {rights} ON `olist_test_raw`.* TO 'olist_app'@'%'"
+        return MagicMock(scalars=lambda: [line])
+
+    engine = MagicMock()
+    engine.connect.return_value.__enter__.return_value.execute = execute
+    db = replace(settings.db, host=host).with_schema_prefix("olist_test")
+    report = check_raw_permissions(engine, db, test_schema=True)
+    assert report.ok is ok
+    assert report.forbidden_granted == (set() if ok else {"DROP"})
 
 
 def test_tidb_template_grants_exactly_what_the_mysql_template_grants() -> None:

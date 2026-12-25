@@ -17,9 +17,10 @@ It covers:
 > (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), the KPI views
 > ([docs/KPIS.md](docs/KPIS.md)) and a web dashboard on synthetic data
 > ([docs/DASHBOARD.md](docs/DASHBOARD.md)). The dashboard is not online:
-> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred). A free
-> cloud copy of the synthetic sample is prepared but not set up
-> ([docs/CLOUD_DATABASE.md](docs/CLOUD_DATABASE.md)).
+> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred). CI can keep
+> a free copy of the synthetic sample in TiDB Cloud:
+> [docs/CLOUD_DATABASE.md](docs/CLOUD_DATABASE.md) has the set-up and shows whether the
+> copy exists.
 
 ## Architecture
 
@@ -49,7 +50,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 
 ```
 ├── .devcontainer/         browser development with GitHub Codespaces
-├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB
+├── .github/workflows/     CI: lint, types, tests on MySQL 8 and TiDB, cloud copy
 ├── config/                account templates for MySQL and TiDB (no secrets)
 ├── dashboard/             the web page: template, style and script
 ├── data/
@@ -65,7 +66,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ├── powerbi/               Power BI templates and DAX docs (later phase)
 ├── scripts/
 │   ├── ci/                provision a throwaway test database, verify the
-│   │                      reports and the dashboard
+│   │                      reports, the dashboard and the cloud copy
 │   ├── cloud/             disposable development database on Linux
 │   └── windows/           PowerShell set-up for local development
 ├── sql/
@@ -184,7 +185,7 @@ olist-dashboard                              # the page: site/index.html
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every pull request, on **synthetic data
-only**. It uses no secrets and no cloud services:
+only**. These jobs use no secrets and no cloud services:
 
 - ruff, strict mypy and the repository guard;
 - unit tests on Python 3.11, 3.12 and 3.13 (Linux), and on Windows after
@@ -195,7 +196,13 @@ only**. It uses no secrets and no cloud services:
   the committed ones), the dashboard and the integration tests. A failed check
   stops the job before the dashboard is built. Chrome must then show exactly the
   committed numbers. A skipped database test fails the job;
-- the Codespaces container: its set-up script and the integration tests in it.
+- the Codespaces container: its set-up script and the integration tests in it;
+- a check that GitHub gives the passwords of the cloud copy to the base branch only.
+
+On the base branch, one more job follows if all of these have passed. It loads the
+same sample into TiDB Cloud and fails if any KPI differs from MySQL 8. No other job
+gets a secret. Until the database is
+[set up](docs/CLOUD_DATABASE.md), GitHub skips this job.
 
 Dependencies are installed from `requirements.lock`, which pins every version
 and hash for Python 3.11 – 3.13 on Windows and Linux. Only prebuilt wheels are
@@ -246,7 +253,8 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
 - **No credentials in code.** Settings come from `.env` (git-ignored) or
   environment variables. The template holds only placeholders, and the code
   refuses to connect with the placeholder password. Passwords are masked in
-  every `repr`, log and CLI output.
+  every `repr`, log and CLI output. The two logins of the cloud copy are GitHub
+  secrets that only the base branch can use; they open synthetic data only.
 - **Least privilege.** The pipeline user only has rights on the project
   schemas (three real, three test). In the raw schema it can only SELECT and
   INSERT, so raw source records can never be updated or deleted. Schema

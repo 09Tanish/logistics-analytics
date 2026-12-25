@@ -34,6 +34,7 @@ pytestmark = pytest.mark.integration
 
 Row = dict[str, Any]
 verify_kpis = load_ci_script("verify_kpis")
+verify_server_rules = load_ci_script("verify_server_rules")
 
 # The columns that identify a row. A new view must be added here and to _expected.
 KEYS = {
@@ -575,3 +576,43 @@ def test_bi_account_is_refused_everything_else(
     ):
         assert_denied(bi_engine, statement)
     assert _kpis(engine, settings.db) == before
+
+
+# ---------------------------------------------------------------- the check for the cloud copy
+def test_the_rules_of_a_server_are_verified_without_changing_it(
+    engine: Engine, bi_engine: Engine, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = _kpis(engine, settings.db)
+    assert verify_server_rules.main(["--label", "This server"]) == 0
+    assert "This server: 11 CHECK rules enforced, runs numbered" in capsys.readouterr().out
+    assert _kpis(engine, settings.db) == before
+
+
+def test_a_check_rule_that_is_not_enforced_is_found(
+    engine: Engine,
+    bi_engine: Engine,
+    settings: Settings,
+    restore: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sellers = f"{quote_identifier(settings.db.staging_schema)}.sellers"
+    zip_codes = f"SELECT seller_zip_code_prefix FROM {sellers} ORDER BY seller_id"
+    with engine.connect() as conn:
+        conn.execute(text(f"ALTER TABLE {sellers} ALTER CONSTRAINT ck_sellers_zip NOT ENFORCED"))
+        before = conn.execute(text(zip_codes)).all()
+        conn.rollback()
+        assert verify_server_rules.main(["--label", "This server"]) == 1
+        assert conn.execute(text(zip_codes)).all() == before
+    problems = capsys.readouterr().err.splitlines()[1:]
+    assert problems == ["  - the CHECK rule ck_sellers_zip lets a wrong value pass"]
+
+
+def test_an_account_that_may_do_more_than_read_the_warehouse_is_found(
+    engine: Engine, settings: Settings
+) -> None:
+    """The pipeline account stands in for a read-only account with too many rights."""
+    found = verify_server_rules.read_only_problems(engine, settings.db)
+    assert [problem.split(" on ")[0] for problem in found[:3]] == [
+        "rights of the read-only account"
+    ] * 3
+    assert len(found) == 3 + len(verify_server_rules.READ_ONLY_REFUSED)

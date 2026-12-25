@@ -200,6 +200,9 @@ def test_env_example_with_placeholders_passes() -> None:
         f"OLIST_DB_ADMIN_PASSWORD = {FAKE_SECRET}",
         f"OLIST_DB_BI_PASSWORD={FAKE_SECRET}",
         f"MYSQL_ROOT_PASSWORD: {FAKE_SECRET}",
+        f"{PASSWORD_KEY}: ${{{{ '{FAKE_SECRET}' }}}}",
+        f"{PASSWORD_KEY}: ${{{{ secrets.APP_PASSWORD || '{FAKE_SECRET}' }}}}",
+        f"{PASSWORD_KEY}: ${{{{ secrets.APP_PASSWORD }}}}{FAKE_SECRET}",
         f"CREATE USER 'x'@'localhost' IDENTIFIED BY '{FAKE_SECRET}';",
         f"url = 'mysql+pymysql://olist_app:{FAKE_SECRET}@127.0.0.1:3306/olist'",
         "-----BEGIN RSA " + "PRIVATE KEY-----\nabc\n",
@@ -218,6 +221,7 @@ def test_literal_credentials_are_blocked_without_echoing_them(line: str) -> None
         f"{PASSWORD_KEY}=change_me",
         f"{PASSWORD_KEY}=<the password from step 2>",
         f"{PASSWORD_KEY}=${{SECRET}}",
+        f"{PASSWORD_KEY}: ${{{{ secrets.APP_PASSWORD }}}}",
         "CREATE USER 'olist_app'@'localhost' IDENTIFIED BY '<STRONG_PASSWORD>';",
     ],
 )

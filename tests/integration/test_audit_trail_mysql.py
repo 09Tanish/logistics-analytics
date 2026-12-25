@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from helpers import TEST_PREFIX, reset_test_schemas
+from helpers import TEST_PREFIX, load_ci_script, reset_test_schemas
 from olist_analytics.cleaning import duplicate_row_hash
 from olist_analytics.config import Settings, load_settings
 from olist_analytics.db import error_code, make_engine, quote_identifier
@@ -252,21 +252,7 @@ def test_duplicate_check_finds_a_removed_copy_that_is_still_staged(
     assert (result.violations, result.status) == (1, "failed")
 
 
-# One statement per CHECK constraint in sql/staging/01_staging_tables.sql that breaks it.
-CHECK_VIOLATIONS = {
-    "ck_geolocation_zip": "geolocation SET geolocation_zip_code_prefix = '12a45'",
-    "ck_geolocation_lat": "geolocation SET geolocation_lat = 90.5",
-    "ck_geolocation_lng": "geolocation SET geolocation_lng = -180.5",
-    "ck_customers_zip": "customers SET customer_zip_code_prefix = '1234'",
-    "ck_sellers_zip": "sellers SET seller_zip_code_prefix = 'ABCDE'",
-    "ck_order_items_price": "order_items SET price = -0.01",
-    "ck_order_items_freight": "order_items SET freight_value = -0.01",
-    "ck_order_payments_value": "order_payments SET payment_value = -0.01",
-    "ck_order_reviews_score": "order_reviews SET review_score = 6",
-    "ck_record_issues_origin": "record_issues SET source_table = 'elsewhere', "
-    "record_origin = 'source'",
-    "ck_duplicate_groups_copies": "duplicate_groups SET copies_in_source = copies_removed",
-}
+CHECK_VIOLATIONS = load_ci_script("verify_server_rules").CHECK_VIOLATIONS
 
 
 def test_every_declared_check_constraint_exists(staged: Engine, settings: Settings) -> None:
