@@ -1,6 +1,7 @@
 -- =====================================================================
 -- Staging layer: persistent audit and data-quality history tables.
 -- These are created once and never dropped by the pipeline.
+-- AUTO_ID_CACHE: see etl_load_log in sql/raw/00_etl_metadata.sql.
 -- =====================================================================
 
 -- One row per staging build.
@@ -14,6 +15,7 @@ CREATE TABLE IF NOT EXISTS {{staging}}.staging_run_log (
     finished_at_utc     DATETIME(6)      NULL,
     PRIMARY KEY (run_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci
+  /*T![auto_id_cache] AUTO_ID_CACHE = 1 */
   COMMENT = 'History of staging builds';
 
 -- Row-count reconciliation per table and run:
@@ -56,6 +58,7 @@ CREATE TABLE IF NOT EXISTS {{staging}}.dq_run_log (
     finished_at_utc     DATETIME(6)      NOT NULL,
     PRIMARY KEY (dq_run_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci
+  /*T![auto_id_cache] AUTO_ID_CACHE = 1 */
   COMMENT = 'History of data-quality runs';
 
 CREATE TABLE IF NOT EXISTS {{staging}}.dq_check_results (

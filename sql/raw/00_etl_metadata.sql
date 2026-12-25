@@ -3,7 +3,9 @@
 -- pipeline). {{raw}} is replaced with the configured raw schema name.
 -- =====================================================================
 
--- One row per attempt to load one source file.
+-- One row per attempt to load one source file. The newest one has the highest
+-- number, also if several TiDB servers share the work: they number their rows
+-- independently without AUTO_ID_CACHE = 1. For MySQL that option is a comment.
 CREATE TABLE IF NOT EXISTS {{raw}}.etl_load_log (
     load_id             BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
     table_name          VARCHAR(64)      NOT NULL,
@@ -22,6 +24,7 @@ CREATE TABLE IF NOT EXISTS {{raw}}.etl_load_log (
     KEY ix_etl_load_log_table_status (table_name, status),
     KEY ix_etl_load_log_table_sha (table_name, file_sha256)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci
+  /*T![auto_id_cache] AUTO_ID_CACHE = 1 */
   COMMENT = 'Audit trail of every raw-layer load attempt';
 
 -- Source records that could not be loaded (wrong field count, bad bytes...).

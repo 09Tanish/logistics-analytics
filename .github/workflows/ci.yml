@@ -1,8 +1,10 @@
 # Continuous integration. SYNTHETIC data only (data/sample, committed).
 #
-# Uses no secrets and no cloud services: every database is a throwaway
-# container on the runner, with passwords generated during the job. Nothing is
-# published; the dashboard is kept as a download of the run.
+# Every database that the checks use is a throwaway container on the runner, with
+# passwords generated during the job. Once all checks have passed on the base branch,
+# the last job loads the same sample into the cloud copy (docs/CLOUD_DATABASE.md). It
+# is the only job that gets secrets. Nothing is published; the dashboard is kept as a
+# download of the run.
 name: CI
 
 on:
@@ -16,7 +18,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push never stops a run of the base branch, which may be loading the cloud copy.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/feature/phase-1-foundation' }}
 
 defaults:
   run:
@@ -191,14 +194,104 @@ jobs:
           -m "integration and not real_data"
           --deselect tests/integration/test_raw_permissions.py::test_production_grants_block_every_destructive_statement
 
+  secret-access:
+    # Reads the settings of the environment, never a secret. The job "cloud" must not
+    # start without this check: see scripts/ci/verify_secret_access.py.
+    name: Cloud passwords for the base branch only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to read the settings of an environment
+    outputs:
+      ready: ${{ steps.rule.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify which branch gets the passwords
+        id: rule
+        run: >-
+          python3 scripts/ci/verify_secret_access.py
+          --environment tidb-cloud --branch feature/phase-1-foundation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only true or false. This job is outside the environment, so it sees a
+          # secret only if somebody stored it for the whole repository.
+          REPOSITORY_SECRETS: ${{ secrets.TIDB_HOST != '' || secrets.TIDB_PREFIX != '' || secrets.TIDB_APP_PASSWORD != '' || secrets.TIDB_BI_PASSWORD != '' }}
+
   ci-passed:
     name: CI passed
     if: always()
-    needs: [static, unit, windows, database, container]
+    needs: [static, unit, windows, database, container, secret-access]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Fail unless every job succeeded
         env:
-          SUCCEEDED: ${{ needs.static.result == 'success' && needs.unit.result == 'success' && needs.windows.result == 'success' && needs.database.result == 'success' && needs.container.result == 'success' }}
+          SUCCEEDED: ${{ needs.static.result == 'success' && needs.unit.result == 'success' && needs.windows.result == 'success' && needs.database.result == 'success' && needs.container.result == 'success' && needs.secret-access.result == 'success' }}
         run: test "$SUCCEEDED" = "true"
+
+  cloud:
+    # The copy stays, so nothing here may empty it: no pytest, no provisioning.
+    name: Cloud copy (TiDB Cloud)
+    needs: [secret-access, ci-passed]
+    if: github.ref == 'refs/heads/feature/phase-1-foundation' && needs.secret-access.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: tidb-cloud
+      deployment: false # only for its secrets; nothing is deployed
+    concurrency:
+      group: cloud-copy # one load at a time
+      cancel-in-progress: false
+    env:
+      OLIST_RAW_DATA_DIR: /nonexistent # original data must never be needed here
+      # Not passwords, but GitHub also hides them in the public log.
+      OLIST_DB_HOST: ${{ secrets.TIDB_HOST }}
+      OLIST_DB_PORT: "4000"
+      OLIST_DB_USER: ${{ secrets.TIDB_PREFIX }}.olist_app
+      OLIST_DB_BI_USER: ${{ secrets.TIDB_PREFIX }}.olist_bi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+      # Every step below gets only the passwords that it needs.
+      - name: Check the settings and wait for the database
+        run: python scripts/ci/connect_cloud.py
+        env:
+          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}
+          OLIST_DB_BI_PASSWORD: ${{ secrets.TIDB_BI_PASSWORD }}
+      - name: Run the pipeline on synthetic data
+        run: olist-pipeline run --sample --schema-prefix olist_test --reports ci-reports
+        env:
+          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}
+      - name: Verify all 156 data-quality checks
+        run: python scripts/ci/verify_quality_report.py ci-reports --label "TiDB Cloud"
+      - name: Verify that every KPI equals the committed report
+        run: python scripts/ci/verify_kpis.py --label "TiDB Cloud"
+        env:
+          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}
+      - name: Verify that raw data is insert-only
+        run: olist-admin check-permissions --schema-prefix olist_test
+        env:
+          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}
+      - name: Verify the CHECK rules and the limits of the read-only account
+        run: python scripts/ci/verify_server_rules.py --label "TiDB Cloud"
+        env:
+          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}
+          OLIST_DB_BI_PASSWORD: ${{ secrets.TIDB_BI_PASSWORD }}
+      - name: Build the dashboard with the read-only account
+        run: olist-dashboard --output "$RUNNER_TEMP/site"
+        env:
+          OLIST_DB_PASSWORD: ${{ secrets.TIDB_APP_PASSWORD }}
+          OLIST_DB_BI_PASSWORD: ${{ secrets.TIDB_BI_PASSWORD }}
+      - name: Verify the dashboard in Chrome
+        run: python scripts/ci/verify_dashboard.py "$RUNNER_TEMP/site" --label "TiDB Cloud"

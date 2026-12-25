@@ -48,6 +48,9 @@ RAW_REQUIRED = frozenset({"SELECT", "INSERT"})
 # Extra privileges tolerated on the disposable TEST raw schema only, so tests
 # can create and reset their tables. Data stays insert-only there as well.
 TEST_RAW_EXTRA = frozenset({"CREATE", "DROP", "REFERENCES"})
+# On another computer that schema is a copy that stays: the pipeline creates its
+# tables, no test resets them, and nothing may drop them.
+REMOTE_TEST_RAW_EXTRA = TEST_RAW_EXTRA - {"DROP"}
 # Privileges that only show metadata. Anything else beyond the sets above is
 # reported as forbidden, including privileges this code has never heard of.
 TOLERATED = frozenset({"SHOW VIEW", "SHOW DATABASES", "PROCESS"})
@@ -175,7 +178,8 @@ def check_raw_permissions(
             delete_denied = _denied(conn, f"DELETE FROM {log_table} WHERE 1 = 0")  # noqa: S608
         finally:
             tx.rollback()
-    allowed = RAW_REQUIRED | (TEST_RAW_EXTRA if test_schema else frozenset())
+    extra = REMOTE_TEST_RAW_EXTRA if db.is_remote else TEST_RAW_EXTRA
+    allowed = RAW_REQUIRED | (extra if test_schema else frozenset())
     return PermissionReport(
         schema=db.raw_schema,
         granted=rights.granted,

@@ -200,6 +200,7 @@ Three MySQL accounts with separate duties:
 - In the disposable test raw schema `olist_test_raw` the pipeline user also
   has `CREATE`, `DROP` and `REFERENCES`, so the tests can create and reset
   their tables. Rows there are insert-only too (no UPDATE, DELETE or ALTER).
+  A copy on a remote server stays, so `check-permissions` refuses `DROP` there.
 - No account has global privileges or `GRANT OPTION`, and none can
   create or drop schemas. Schemas are created by `root` with
   `sql/setup/01_create_schemas.sql`.
@@ -253,14 +254,15 @@ In a Codespace or on a Linux development machine,
 ## TiDB
 
 The same code and SQL run on MySQL 8 and on TiDB; CI tests MySQL 8.0 and 8.4
-and TiDB 7.5 and 8.5 with synthetic data. TiDB Cloud itself has not been tested;
-[CLOUD_DATABASE.md](CLOUD_DATABASE.md) has the steps. What differs:
+and TiDB 7.5 and 8.5 with synthetic data. Once TiDB Cloud is
+[set up](CLOUD_DATABASE.md), CI loads and checks a copy there too. What differs:
 
 | Topic | On TiDB |
 |---|---|
 | Pipeline and read-only account | Use the templates in `config/tidb`. TiDB has no `REVOKE IF EXISTS`, and its `REVOKE ALL PRIVILEGES` leaves schema and table rights in place. So these templates create new accounts only and stop if the account exists. For TiDB Cloud, `setup_cloud.example.sql` in the same folder replaces them and `01_create_schemas.sql`; it has no schemas for original data. |
 | Administrator account | `config/mysql/create_admin_user.example.sql` works; change `'localhost'` to the host you connect from. |
 | CHECK constraints | Ignored by default. An administrator enables them with `SET GLOBAL tidb_enable_check_constraint = ON` **before** the staging tables are built. Otherwise `olist-pipeline stage` logs a warning that names every ignored constraint. |
+| Row numbers | Every TiDB server hands out its own range of `AUTO_INCREMENT` numbers, so with several servers a newer row can get a lower one. The pipeline finds the latest load, staging run and check run by their number. Their three log tables therefore have the option `AUTO_ID_CACHE = 1`, which makes the numbers rise on all servers. For MySQL it is a comment. |
 | SQL to avoid | `JSON_TABLE`, the collation `utf8mb4_0900_as_cs`, `CHECKSUM TABLE`, and aggregates inside the recursive part of a CTE. |
 | Averages | Divide totals instead of using `AVG()`. TiDB rounds the average once before `ROUND()` does, so the last digit can differ from MySQL. |
 | Account rights (8.5) | **Do not rely on them to keep data secret.** TiDB 8.5.8 answers some counting queries on tables that an account may not read, and enough of these can reveal values. Store nothing on such a server that any of its accounts must not see. MySQL 8.0, MySQL 8.4 and TiDB 7.5 refuse these queries. |

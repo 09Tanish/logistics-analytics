@@ -11,7 +11,7 @@
 --   <APP_PASSWORD>  password of the pipeline account
 --   <BI_PASSWORD>   a different password for the read-only account
 -- TiDB Cloud wants at least 8 characters with an upper-case letter, a
--- lower-case letter, a digit and a special character. Leave out ' and \.
+-- lower-case letter, a digit and a special character. Leave out ' \ and ;
 -- Never commit a copy of this file that contains a real password.
 --
 -- For NEW accounts only: if one of them exists, the script stops there, so
