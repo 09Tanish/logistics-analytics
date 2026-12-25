@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import socket
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
@@ -15,6 +18,19 @@ from olist_analytics.db import is_access_denied, quote_identifier
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_PREFIX = "olist_test"
+REMOTE = "db.example.test"  # a name that the code must treat as another computer
+
+
+def resolve_remote_to_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let ``REMOTE`` lead to a server on this computer."""
+    resolve: Callable[..., Any] = socket.getaddrinfo
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, *args, **kwargs: resolve(
+            "127.0.0.1" if host == REMOTE else host, *args, **kwargs
+        ),
+    )
 
 
 def load_ci_script(name: str) -> ModuleType:

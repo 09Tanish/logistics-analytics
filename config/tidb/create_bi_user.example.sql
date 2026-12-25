@@ -16,9 +16,9 @@
 -- How to use:
 --   1. Copy this file somewhere OUTSIDE the repository.
 --   2. Replace <BI_PASSWORD> with a strong password of its own.
---   3. On TiDB Cloud Starter, put your cluster's user prefix in front of the
---      name ('<PREFIX>.olist_bi').
 --   Never commit a copy of this file that contains a real password.
+--
+-- For TiDB Cloud use setup_cloud.example.sql instead.
 -- =====================================================================
 
 CREATE USER 'olist_bi'@'%' IDENTIFIED BY '<BI_PASSWORD>';

@@ -353,10 +353,16 @@ def ingest_directory(
     """Validate and load all nine files from ``source_dir`` into the raw layer.
 
     ``allow_synthetic`` must be True to load synthetic data; it protects the
-    real schemas even if a synthetic folder lost its manifest.
+    real schemas even if a synthetic folder lost its manifest. Anything that is not
+    synthetic never leaves this computer: a remote server is refused.
     """
     assert_source_dir(source_dir)
     synthetic = is_synthetic_dir(source_dir)
+    if not synthetic and db.is_remote:
+        raise IngestionError(
+            f"{source_dir} holds original data; refusing to send it to the remote server "
+            f"{db.host}. Only synthetic data may leave this computer."
+        )
     if synthetic and not allow_synthetic:
         raise IngestionError(
             f"{source_dir} holds SYNTHETIC data; refusing to load it into {db.raw_schema}. "

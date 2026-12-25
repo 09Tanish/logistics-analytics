@@ -17,7 +17,9 @@ It covers:
 > (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), the KPI views
 > ([docs/KPIS.md](docs/KPIS.md)) and a web dashboard on synthetic data
 > ([docs/DASHBOARD.md](docs/DASHBOARD.md)). The dashboard is not online:
-> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred).
+> [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred). A free
+> cloud copy of the synthetic sample is prepared but not set up
+> ([docs/CLOUD_DATABASE.md](docs/CLOUD_DATABASE.md)).
 
 ## Architecture
 
@@ -56,7 +58,8 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 │   ├── exports/           CSV exports for BI fallback (git-ignored)
 │   └── sample/            SYNTHETIC test data (committed, clearly labelled)
 ├── docs/                  dataset, data engineering, cleaning rules, data quality,
-│   │                      data dictionary, dimensional model, KPIs, dashboard
+│   │                      data dictionary, dimensional model, KPIs, dashboard,
+│   │                      cloud database
 │   └── reports/           example reports from the SYNTHETIC sample
 ├── notebooks/             exploratory analysis (later phase)
 ├── powerbi/               Power BI templates and DAX docs (later phase)
@@ -251,6 +254,11 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
   Dashboards use a third, read-only account that is only granted the warehouse. See
   [Database permissions](docs/DATA_ENGINEERING.md#database-permissions), and
   [TiDB](docs/DATA_ENGINEERING.md#tidb) for its limits on that database.
+- **Checked connections.** A connection to a database on another computer must be
+  encrypted, and the server must prove its name with a valid certificate before it
+  learns the user name or the password. No setting turns this off, and the pipeline
+  refuses to send original data there. See
+  [Database connections](docs/DATA_ENGINEERING.md#database-connections).
 - **Reports from real data stay local.** `reports/` is git-ignored. Only the
   synthetic example reports in `docs/reports/` are committed.
 - **The web dashboard only shows synthetic data.** `olist-dashboard` reads only the
@@ -268,6 +276,7 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
 | 2 | KPI views, read-only account and browser development | ✅ |
 | 2 | Web dashboard on synthetic data, built and checked in CI | ✅ |
 | 2 | Public hosting of the dashboard | deferred |
+| 2 | Checked connections to remote databases and a guide for the cloud database | ✅ |
 | 2 | Cloud database with a weekly run | ⏳ |
 | later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
 

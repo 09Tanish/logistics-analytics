@@ -178,6 +178,27 @@ def test_with_schema_prefix_rejects_unsafe_prefixes(tmp_path: Path, prefix: str)
         db.with_schema_prefix(prefix)
 
 
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        ({}, "optional"),
+        (
+            {"OLIST_DB_HOST": "db.example.test"},
+            "required, certificate checked with the authorities",
+        ),
+        ({"OLIST_DB_SSL_CA": "own/ca.pem"}, "required, certificate checked with {root}"),
+    ],
+)
+def test_safe_summary_says_how_the_connection_is_protected(
+    tmp_path: Path, environ: dict[str, str], expected: str
+) -> None:
+    settings = load_settings(
+        env_file=tmp_path / "missing.env", environ=environ, project_root=tmp_path
+    )
+    root = tmp_path.resolve()
+    assert settings.safe_summary()["db.tls"].startswith(expected.format(root=root))
+
+
 def test_safe_summary_lists_all_three_schemas(tmp_path: Path) -> None:
     settings = load_settings(env_file=tmp_path / "missing.env", environ={}, project_root=tmp_path)
     summary = settings.safe_summary()

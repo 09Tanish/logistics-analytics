@@ -42,6 +42,7 @@ project does not own.
    machine in `data/raw/` (git-ignored) or in any folder set with
    `OLIST_RAW_DATA_DIR`. `.gitignore` blocks the original file names
    everywhere except the synthetic sample folder, and also blocks `*.zip`.
+   The pipeline refuses to load them into a database on another computer.
 2. **Power BI `.pbix` files are not committed.** In Import mode they embed
    the full dataset. Commit a data-free template (`.pbit`) instead.
 3. **The synthetic sample** in `data/sample/` is randomly generated, labelled
