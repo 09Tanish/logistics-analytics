@@ -9,7 +9,8 @@ name: CI
 
 on:
   push:
-    branches: ["feature/phase-1-foundation", "cloud/**"]
+    # Other branches are checked through their pull request, never twice for one commit.
+    branches: ["feature/phase-1-foundation"]
   pull_request:
   workflow_dispatch:
 

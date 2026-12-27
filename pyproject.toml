@@ -74,6 +74,8 @@ markers = [
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+# The runner of the local checks is the same file in several projects.
+extend-exclude = ["ci/local.py", "ci/test_local.py"]
 
 [tool.ruff.lint]
 select = [

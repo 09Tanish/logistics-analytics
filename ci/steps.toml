@@ -1,0 +1,204 @@
+# What "python ci/local.py" runs. Level 1: ci-local. Level 2: ci-full. Level 0: only by name.
+# The commands are those of .github/workflows/ci.yml. Change both together. SYNTHETIC data only.
+# Not here: the jobs windows, container, secret-access and cloud (docs/LOCAL_TESTING.md says why).
+project = "Logistics Analytics"
+
+# Every part of this project is tested together. tests/test_docs.py reads the documents too.
+[areas]
+
+# The images of ci.yml. The password of root is empty, as there: scripts/ci/provision_database.py makes
+# the accounts and refuses a server that anybody has used. Reachable from this machine only.
+[services.mysql80]
+image = "mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b"
+port = 3306
+env = { MYSQL_ALLOW_EMPTY_PASSWORD = "yes" }
+options = ["--tmpfs", "/var/lib/mysql"]
+
+[services.mysql84]
+image = "mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea"
+port = 3306
+env = { MYSQL_ALLOW_EMPTY_PASSWORD = "yes" }
+options = ["--tmpfs", "/var/lib/mysql"]
+
+[services.tidb75]
+image = "pingcap/tidb:v7.5.8@sha256:e0e06d0ba946966eedfaf704b1cb56cf12767c41e8894592f2a53bc5e1eb28f4"
+port = 4000
+
+[services.tidb85]
+image = "pingcap/tidb:v8.5.8@sha256:df168c764bf2dfdb166dc37a5c3b0e210d29d5f3ab2d33317fd0fdf7b32037f5"
+port = 4000
+
+[[step]]
+name = "Set up Python 3.11"
+group = "setup"
+level = 1
+python = "3.11"
+venv = "py311"
+run = [
+  "{python} -m venv {work}/venv/py311",
+  "python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements.lock",
+  "python -m pip install --quiet --disable-pip-version-check --no-deps --no-build-isolation -e .",
+  "python -m pip check",
+]
+
+[[step]]
+name = "Set up Python 3.12"
+group = "setup"
+level = 2
+python = "3.12"
+venv = "py312"
+run = [
+  "{python} -m venv {work}/venv/py312",
+  "python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements.lock",
+  "python -m pip install --quiet --disable-pip-version-check --no-deps --no-build-isolation -e .",
+  "python -m pip check",
+]
+
+[[step]]
+name = "Set up Python 3.13"
+group = "setup"
+level = 2
+python = "3.13"
+venv = "py313"
+run = [
+  "{python} -m venv {work}/venv/py313",
+  "python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements.lock",
+  "python -m pip install --quiet --disable-pip-version-check --no-deps --no-build-isolation -e .",
+  "python -m pip check",
+]
+
+[[step]]
+name = "Tests of the local runner"
+group = "test-unit"
+level = 1
+python = "3.11"
+run = ["{python} -m unittest discover -s ci"]
+
+[[step]]
+name = "Lint, format and repository guard"
+group = "lint"
+level = 1
+venv = "py311"
+# The guard: no original data, credentials or local files in the tree.
+run = ["ruff check --no-cache .", "ruff format --no-cache --check .", "olist-check-repo --all"]
+
+[[step]]
+name = "Types"
+group = "typecheck"
+level = 1
+venv = "py311"
+run = ["mypy"]
+
+[[step]]
+name = "Unit tests with Python 3.11"
+group = "test-unit"
+level = 1
+venv = "py311"
+run = ["python -m pytest -rs -p no:cacheprovider -m \"not integration and not real_data\""]
+env = { OLIST_REQUIRE_BROWSER = "1" } # the tests of the page in Chrome must not be skipped
+
+[[step]]
+name = "Unit tests with Python 3.12"
+group = "test-unit"
+level = 2
+venv = "py312"
+run = ["python -m pytest -rs -p no:cacheprovider -m \"not integration and not real_data\""]
+env = { OLIST_REQUIRE_BROWSER = "1" } # the tests of the page in Chrome must not be skipped
+
+[[step]]
+name = "Unit tests with Python 3.13"
+group = "test-unit"
+level = 2
+venv = "py313"
+run = ["python -m pytest -rs -p no:cacheprovider -m \"not integration and not real_data\""]
+env = { OLIST_REQUIRE_BROWSER = "1" } # the tests of the page in Chrome must not be skipped
+
+# Asks PyPI for published vulnerabilities, so it needs the network. The result can change without a
+# change of the code. pip-audit has an environment of its own.
+[[step]]
+name = "Known vulnerabilities of the packages"
+group = "test-security"
+python = "3.11"
+venv = "audit"
+prepare = ["{python} -m venv {work}/venv/audit", "python -m pip install --quiet --disable-pip-version-check pip-audit==2.10.1"]
+run = ["pip-audit --progress-spinner off --require-hashes --disable-pip -r requirements.lock"]
+
+[[step]]
+name = "Database tests with MySQL 8.0"
+group = "test-integration"
+venv = "py311"
+services = ["mysql80"]
+prepare = ["python scripts/ci/provision_database.py --port {mysql80.port} --env-file {scratch}/db.env"]
+run = [
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate",
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-pipeline run --sample --schema-prefix olist_test --reports {scratch}/reports",
+  "python scripts/ci/verify_quality_report.py {scratch}/reports --label \"MySQL 8.0\"",
+  "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"MySQL 8.0\"",
+  "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
+  "python scripts/ci/verify_dashboard.py {scratch}/site --label \"MySQL 8.0\"",
+  "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
+]
+env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
+
+[[step]]
+name = "Database tests with MySQL 8.4"
+group = "test-integration"
+venv = "py311"
+services = ["mysql84"]
+prepare = ["python scripts/ci/provision_database.py --port {mysql84.port} --env-file {scratch}/db.env"]
+run = [
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate",
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-pipeline run --sample --schema-prefix olist_test --reports {scratch}/reports",
+  "python scripts/ci/verify_quality_report.py {scratch}/reports --label \"MySQL 8.4\"",
+  "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"MySQL 8.4\"",
+  "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
+  "python scripts/ci/verify_dashboard.py {scratch}/site --label \"MySQL 8.4\"",
+  "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
+]
+env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
+
+[[step]]
+name = "Database tests with TiDB 7.5"
+group = "test-integration"
+venv = "py311"
+services = ["tidb75"]
+prepare = ["python scripts/ci/provision_database.py --port {tidb75.port} --env-file {scratch}/db.env"]
+run = [
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate",
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-pipeline run --sample --schema-prefix olist_test --reports {scratch}/reports",
+  "python scripts/ci/verify_quality_report.py {scratch}/reports --label \"TiDB 7.5\"",
+  "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"TiDB 7.5\"",
+  "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
+  "python scripts/ci/verify_dashboard.py {scratch}/site --label \"TiDB 7.5\"",
+  "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
+]
+env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
+
+[[step]]
+name = "Database tests with TiDB 8.5"
+group = "test-integration"
+venv = "py311"
+services = ["tidb85"]
+prepare = ["python scripts/ci/provision_database.py --port {tidb85.port} --env-file {scratch}/db.env"]
+run = [
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate",
+  "python ci/with_env.py {scratch}/db.env olist-admin migrate --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions",
+  "python ci/with_env.py {scratch}/db.env olist-admin check-permissions --schema-prefix olist_test",
+  "python ci/with_env.py {scratch}/db.env olist-pipeline run --sample --schema-prefix olist_test --reports {scratch}/reports",
+  "python scripts/ci/verify_quality_report.py {scratch}/reports --label \"TiDB 8.5\"",
+  "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"TiDB 8.5\"",
+  "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
+  "python scripts/ci/verify_dashboard.py {scratch}/site --label \"TiDB 8.5\"",
+  "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
+]
+env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }

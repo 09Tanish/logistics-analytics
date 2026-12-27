@@ -186,6 +186,8 @@ olist-dashboard                              # the page: site/index.html
 
 ## Continuous integration
 
+The same checks on your own machine: `python ci/local.py ci-full` ([how it works](docs/LOCAL_TESTING.md)).
+
 `.github/workflows/ci.yml` runs on every pull request, on **synthetic data
 only**. These jobs use no secrets and no cloud services:
 
