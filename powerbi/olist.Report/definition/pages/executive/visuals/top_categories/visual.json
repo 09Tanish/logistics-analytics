@@ -3,9 +3,9 @@
   "name": "top_categories",
   "position": {
     "x": 852,
-    "y": 428,
+    "y": 464,
     "z": 1100,
-    "height": 280,
+    "height": 244,
     "width": 412,
     "tabOrder": 1100
   },
@@ -190,7 +190,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Top 10 categories by item value (Brazilian reais)'"
+                  "Value": "'Top 8 categories by item value (Brazilian reais)'"
                 }
               }
             }
@@ -216,7 +216,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'Bar chart of the ten product categories with the highest item value in Brazilian reais.'"
+                  "Value": "'Bar chart of the eight product categories with the highest item value in Brazilian reais.'"
                 }
               }
             }
@@ -291,7 +291,7 @@
                         }
                       }
                     ],
-                    "Top": 10
+                    "Top": 8
                   }
                 }
               },

@@ -146,14 +146,7 @@
             "show": {
               "expr": {
                 "Literal": {
-                  "Value": "true"
-                }
-              }
-            },
-            "text": {
-              "expr": {
-                "Literal": {
-                  "Value": "'Rows in the selection'"
+                  "Value": "false"
                 }
               }
             }

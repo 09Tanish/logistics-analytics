@@ -42,7 +42,7 @@
               },
               "queryRef": "KPIs.Repeat customers",
               "nativeQueryRef": "Repeat customers",
-              "displayName": "Repeat customers (2+ orders)"
+              "displayName": "Repeat customers"
             },
             {
               "field": {
@@ -70,7 +70,8 @@
                 }
               },
               "queryRef": "KPIs.Orders per customer",
-              "nativeQueryRef": "Orders per customer"
+              "nativeQueryRef": "Orders per customer",
+              "displayName": "Orders / customer"
             },
             {
               "field": {
@@ -112,7 +113,8 @@
                 }
               },
               "queryRef": "KPIs.Item value per customer",
-              "nativeQueryRef": "Item value per customer"
+              "nativeQueryRef": "Item value per customer",
+              "displayName": "Value / customer"
             }
           ]
         }
