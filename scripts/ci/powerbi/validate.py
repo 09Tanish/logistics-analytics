@@ -529,9 +529,9 @@ def _compare_tables(query: Query, rows: Sequence[Sequence[Any]]) -> Iterator[str
 
     def text(value: Any) -> str:
         if isinstance(value, datetime):
-            return value.isoformat()
+            return repr(value.isoformat())
         if isinstance(value, date):
-            return f"{value.isoformat()}T00:00:00"
+            return repr(f"{value.isoformat()}T00:00:00")
         if isinstance(value, bool):
             return repr(value)
         if isinstance(value, int | Decimal):
