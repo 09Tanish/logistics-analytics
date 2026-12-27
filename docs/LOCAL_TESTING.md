@@ -37,6 +37,7 @@ Each step gets its own new database with a random password or none, reachable fr
 ## Not covered here
 - `windows`: needs Windows. Run `scripts\\windows\\setup_dev.ps1` there, then the unit tests.
 - `container`: builds the development container with the Dev Container CLI.
+- `powerbi.yml`: opens the report in Power BI Desktop, which exists for Windows only. It runs only for changes of that part.
 - `secret-access` and `cloud`: only GitHub has the passwords of the cloud copy. Never repeat them on your own machine.
 
 ## On GitHub
@@ -45,12 +46,14 @@ The repository is public, so its runs cost no minutes of the account. In Decembe
 **Still needs a check there:** One run of the changed workflow for a pull request, with all jobs, and one on the base branch after the merge. The last one also loads the cloud copy with synthetic data, as every merge does.
 
 ## Results of 27 December 2026
-On a Linux machine, commit `bd323a6` with these files added:
+On a Linux machine, commit `411d7e5` (the base branch with its merged pull requests) with the steps for the data analysis added:
 
 | Check | Result |
 | --- | --- |
 | Lint, format, repository guard, types | Passed |
-| Unit tests with Python 3.11, 3.12 and 3.13, Chrome included | Passed |
-| MySQL 8.0, MySQL 8.4, TiDB 7.5 | 96 tests passed in each, none skipped |
-| TiDB 8.5 | 95 passed. One fails as expected, a difference of that database that the project has recorded |
-| Known vulnerabilities | None published on this day |
+| Unit tests with Python 3.11, 3.12 and 3.13, Chrome included | 895 passed in each |
+| MySQL 8.0, MySQL 8.4, TiDB 7.5 | 101 tests passed in each, none skipped. Dashboard and data analysis checked too |
+| TiDB 8.5 | 100 passed. One fails as expected, a difference of that database that the project has recorded |
+| Known vulnerabilities | **Failed: one in `pillow` 13.0.0, [CVE-2026-137940](https://osv.dev/vulnerability/GHSA-rr9w-vmjp-9cg9)** |
+
+`pillow` came with the data analysis, through matplotlib. No corrected version exists yet. A crafted picture can crash a program that divides pictures with `ImageMath`. This project does not use that and reads no pictures from outside. The check stays red on purpose, so `make ci-full` ends with 1 until `pillow` is updated. To accept the finding until then is the owner's decision.

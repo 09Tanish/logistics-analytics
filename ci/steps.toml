@@ -139,6 +139,8 @@ run = [
   "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"MySQL 8.0\"",
   "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
   "python scripts/ci/verify_dashboard.py {scratch}/site --label \"MySQL 8.0\"",
+  "python ci/with_env.py {scratch}/db.env olist-eda --schema-prefix olist_test --output {scratch}/eda",
+  "python scripts/ci/verify_eda.py {scratch}/eda --label \"MySQL 8.0\"",
   "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
 ]
 env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
@@ -159,6 +161,8 @@ run = [
   "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"MySQL 8.4\"",
   "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
   "python scripts/ci/verify_dashboard.py {scratch}/site --label \"MySQL 8.4\"",
+  "python ci/with_env.py {scratch}/db.env olist-eda --schema-prefix olist_test --output {scratch}/eda",
+  "python scripts/ci/verify_eda.py {scratch}/eda --label \"MySQL 8.4\"",
   "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
 ]
 env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
@@ -179,6 +183,8 @@ run = [
   "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"TiDB 7.5\"",
   "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
   "python scripts/ci/verify_dashboard.py {scratch}/site --label \"TiDB 7.5\"",
+  "python ci/with_env.py {scratch}/db.env olist-eda --schema-prefix olist_test --output {scratch}/eda",
+  "python scripts/ci/verify_eda.py {scratch}/eda --label \"TiDB 7.5\"",
   "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
 ]
 env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
@@ -199,6 +205,8 @@ run = [
   "python ci/with_env.py {scratch}/db.env python scripts/ci/verify_kpis.py --label \"TiDB 8.5\"",
   "python ci/with_env.py {scratch}/db.env olist-dashboard --output {scratch}/site",
   "python scripts/ci/verify_dashboard.py {scratch}/site --label \"TiDB 8.5\"",
+  "python ci/with_env.py {scratch}/db.env olist-eda --schema-prefix olist_test --output {scratch}/eda",
+  "python scripts/ci/verify_eda.py {scratch}/eda --label \"TiDB 8.5\"",
   "python ci/with_env.py {scratch}/db.env python -m pytest -rs -p no:cacheprovider -m \"integration and not real_data\"",
 ]
 env = { OLIST_DISPOSABLE_DB = "1", OLIST_REQUIRE_DB_TESTS = "1", OLIST_RAW_DATA_DIR = "/nonexistent" }
