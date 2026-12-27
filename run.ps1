@@ -28,19 +28,33 @@ foreach ($i in 1..18) {
   if ($port) { break }
 }
 "engine after $((Get-Date) - $t)"
-foreach ($k in 1..6) {
+$db = $null
+foreach ($k in 1..14) {
   $s = New-Object Microsoft.AnalysisServices.Tabular.Server
-  try { $s.Connect("Data Source=localhost:$port"); "databases: $($s.Databases.Count) $($s.Databases[0].Model.Tables.Count)"; if ($s.Databases.Count -and $s.Databases[0].Model.Tables.Count) { break } } catch { "connect: $_" }
-  Start-Sleep 10; Shot "wait$k"
+  try {
+    $s.Connect("Data Source=localhost:$port")
+    foreach ($d in $s.Databases) { "  db $($d.Name) level=$($d.CompatibilityLevel) tables=$($d.Model.Tables.Count)"; if ($d.Model.Tables.Count) { $db = $d } }
+  } catch { "connect: $_" }
+  if ($db) { break }
+  Start-Sleep 8; "title=$((Get-Process PBIDesktop -ErrorAction SilentlyContinue).MainWindowTitle)"
 }
-$m = $s.Databases[0].Model
-$m.RequestRefresh([Microsoft.AnalysisServices.Tabular.RefreshType]::Full)
-try { $m.SaveChanges() | Out-Null; "refreshed" } catch { "refresh: $_" }
-$c = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection "Data Source=localhost:$port;Catalog=$($s.Databases[0].Name)"
-$c.Open(); $q = $c.CreateCommand(); $q.CommandText = "EVALUATE SUMMARIZECOLUMNS(Orders[state], ""v"", [Value])"
-$r = $q.ExecuteReader(); while ($r.Read()) { "$($r[0]) $($r[1])" }; $r.Close()
+Shot "opened"
+if ($db) {
+  $m = $db.Model
+  $m.RequestRefresh([Microsoft.AnalysisServices.Tabular.RefreshType]::Full)
+  try { $m.SaveChanges() | Out-Null; "refreshed" } catch { "refresh: $_" }
+  $c = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection "Data Source=localhost:$port;Catalog=$($db.Name)"
+  $c.Open(); $q = $c.CreateCommand(); $q.CommandText = "EVALUATE SUMMARIZECOLUMNS(Orders[state], ""v"", [Value])"
+  $r = $q.ExecuteReader(); while ($r.Read()) { "ROW $($r[0]) $($r[1])" }; $r.Close()
+}
 Start-Sleep 20; Shot "after"
-Get-Process | Where-Object MainWindowTitle | Select Name, MainWindowTitle
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
-$root.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) | Select -First 400 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName)|$($_.Current.Name)|$($_.Current.AutomationId)" } | Where-Object { $_ -notmatch "\|\|$" } | Set-Content shots\ui.txt
+$root.FindAll("Children", [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "WINDOW $($_.Current.Name) | $($_.Current.ClassName)"; $_.FindAll("Descendants", (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) | Select -First 60 | ForEach-Object { "   button $($_.Current.Name) | $($_.Current.AutomationId)" } }
+$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq "image/jpeg"
+$ep = New-Object System.Drawing.Imaging.EncoderParameters 1; $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]55)
+foreach ($n in "start1", "opened", "after") {
+  if (-not (Test-Path "shots\$n.png")) { continue }
+  $img = [System.Drawing.Image]::FromFile("$PWD\shots\$n.png"); $ms = New-Object System.IO.MemoryStream; $img.Save($ms, $enc, $ep)
+  $b = [Convert]::ToBase64String($ms.ToArray()); for ($o = 0; $o -lt $b.Length; $o += 4000) { "IMG $n " + $b.Substring($o, [Math]::Min(4000, $b.Length - $o)) }
+}
