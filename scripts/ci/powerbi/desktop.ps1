@@ -1,35 +1,40 @@
 <#
 .SYNOPSIS
     Opens the test copy of the Power BI project in Power BI Desktop, refreshes it, runs
-    DAX queries and takes a picture of every page. SYNTHETIC data only.
+    DAX queries, takes a picture of every page and tries the filters. SYNTHETIC data only.
 
 .DESCRIPTION
-        pwsh scripts/ci/powerbi/desktop.ps1 -Project copy/olist.pbip -Queries queries.json -Output results
+        pwsh scripts/ci/powerbi/desktop.ps1 -Project copy/olist.pbip -Queries queries.json -Steps steps.json -Output results
 
     For a GitHub runner (Windows, 1920 x 1080, somebody signed in) with Power BI Desktop
-    from winget. inline_sample.py writes the copy, validate.py the queries.
+    from winget. inline_sample.py writes the copy, validate.py the queries and
+    interactions.py the steps.
 
     It writes to the output folder:
       results-exact.json, results-loose.json   answers for validate.py, one file for each
                                                form of the types of the MySQL connector
       <page>.png, <page>.txt                   every page as a picture and as its texts
+      step-<n>.png, step-<n>.txt               the same after every click on a filter,
+                                               a page button or a bar
 
     Every page is opened in a new Desktop window with that page in front. This takes a
-    minute for each, but does not depend on clicking.
+    minute for each, but does not depend on clicking. The clicks come last, in one window.
 
-    Exit code 1: the project cannot be opened or refreshed, a query failed, or a page
-    shows an error or lacks a visual.
+    Exit code 1: the project cannot be opened or refreshed, a query failed, a page
+    shows an error or lacks a visual, or a click does not give the expected values.
 #>
 #Requires -Version 7
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$Project,
     [Parameter(Mandatory)] [string]$Queries,
+    [Parameter(Mandatory)] [string]$Steps,
     [Parameter(Mandatory)] [string]$Output,
     [string]$Desktop = "C:\Program Files\Microsoft Power BI Desktop\bin\PBIDesktop.exe",
     [int]$OpenSeconds = 240,
     [int]$RefreshSeconds = 300,
     [int]$PageSeconds = 120,
+    [int]$StepSeconds = 30,
     [switch]$PrintImages # also into the log, as lines "IMG page base64"
 )
 $ErrorActionPreference = "Stop"
@@ -74,20 +79,25 @@ function Get-Window([System.Diagnostics.Process]$Process) {
     [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $mine)
 }
 
-function Get-Text([System.Diagnostics.Process]$Process) {
-    # The name of everything on the windows, as a screen reader would get it.
+function Get-Element([System.Diagnostics.Process]$Process) {
+    # Name and place of everything on the windows, as a screen reader would get it.
     $cache = [System.Windows.Automation.CacheRequest]::new()
     $cache.Add([System.Windows.Automation.AutomationElement]::NameProperty)
+    $cache.Add([System.Windows.Automation.AutomationElement]::BoundingRectangleProperty)
     $active = $cache.Activate()
     try {
         foreach ($window in Get-Window $Process) {
             try {
                 foreach ($element in $window.FindAll("Subtree", [System.Windows.Automation.Condition]::TrueCondition)) {
-                    if ($element.Cached.Name) { $element.Cached.Name }
+                    if ($element.Cached.Name) { [pscustomobject]@{ Name = $element.Cached.Name; Box = $element.Cached.BoundingRectangle } }
                 }
             } catch [System.Windows.Automation.ElementNotAvailableException] { continue } # it has just closed
         }
     } finally { $active.Dispose() }
+}
+
+function Get-Text([System.Diagnostics.Process]$Process) {
+    Get-Element $Process | ForEach-Object { $_.Name }
 }
 
 function Get-ErrorText([string[]]$Texts) {
@@ -99,10 +109,13 @@ function Get-ErrorText([string[]]$Texts) {
     }
 }
 
-function Invoke-Click([int]$X, [int]$Y) {
+function Invoke-Click([int]$X, [int]$Y, [switch]$Control) {
     [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new($X, $Y)
+    Start-Sleep -Milliseconds 300
+    if ($Control) { [PowerBiTest.Mouse]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero) }
     [PowerBiTest.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero) # left button down
     [PowerBiTest.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) # and up
+    if ($Control) { [PowerBiTest.Mouse]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
 }
 
 function Close-Hint([System.Diagnostics.Process]$Process) {
@@ -295,8 +308,8 @@ function Get-PageTitle([string]$Page) {
     }
 }
 
-function Test-Page([string]$Page) {
-    # Opens the project with this page in front, refreshes it and takes the picture.
+function Open-Page([string]$Page) {
+    # Opens the project with this page in front, refreshes it and waits for its visuals.
     $file = Join-Path $Report "definition/pages/pages.json"
     $pages = Get-Content $file -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
     $pages["activePageName"] = $Page
@@ -308,29 +321,141 @@ function Test-Page([string]$Page) {
         $end = (Get-Date).AddSeconds($PageSeconds)
         do {
             Start-Sleep 5
-            Close-Hint $opened.Process
-            $texts = @(Get-Text $opened.Process)
-            $all = $texts -join "`n"
+            $all = @(Get-Text $opened.Process) -join "`n"
             $missing = @($titles | Where-Object { -not $all.Contains($_) })
         } while ($missing -and (Get-Date) -lt $end)
-        Start-Sleep 10 # the last visuals may still be drawing
-        $texts = @(Get-Text $opened.Process)
-        $texts | Set-Content (Join-Path $Output "$Page.txt") -Encoding utf8
-        Save-Screen $Page
-        $problem = Get-ErrorText $texts
-        if ($problem) { $Problems.Add("page ${Page}: $problem") }
+        Start-Sleep 10 # the last visuals may still be drawing, and the hints come late
+        foreach ($attempt in 1..5) {
+            if (-not (@(Get-Text $opened.Process) | Where-Object { $_ -in $Hints })) { break }
+            Close-Hint $opened.Process
+            Start-Sleep 2
+        }
         foreach ($title in $missing) { $Problems.Add("page ${Page}: no visual with the title '$title'") }
-        Write-Host "Page ${Page}: $($titles.Count - $missing.Count) of $($titles.Count) titles, $($texts.Count) texts"
+        Write-Host "Page ${Page}: $($titles.Count - $missing.Count) of $($titles.Count) titles"
+        return $opened
+    } catch { Close-Project $opened; throw }
+}
+
+function Save-Page($Opened, [string]$Name) {
+    # The picture and the texts of what is on the screen now, and any error in it.
+    $texts = @(Get-Text $Opened.Process)
+    $texts | Set-Content (Join-Path $Output "$Name.txt") -Encoding utf8
+    Save-Screen $Name
+    foreach ($hint in $Hints) { if ($hint -in $texts) { $Problems.Add("${Name}: the hint '$hint' stays open") } }
+    $problem = Get-ErrorText $texts
+    if ($problem) { $Problems.Add("${Name}: $problem") }
+}
+
+function Test-Page([string]$Page) {
+    $opened = Open-Page $Page
+    try { Save-Page $opened $Page } finally { Close-Project $opened }
+}
+
+# ---------------------------------------------------------------- clicks
+function Get-Center($Element) {
+    [pscustomobject]@{ X = [int]($Element.Box.Left + $Element.Box.Width / 2); Y = [int]($Element.Box.Top + $Element.Box.Height / 2) }
+}
+
+function Get-Visible($Elements) {
+    $Elements | Where-Object { -not $_.Box.IsEmpty -and $_.Box.Width -gt 0 -and $_.Box.Height -gt 0 }
+}
+
+function Find-Visual($Elements, [string]$AltText) {
+    # A visual's name ends with its alternative text.
+    $found = Get-Visible $Elements | Where-Object { $_.Name.Trim().EndsWith($AltText) } | Select-Object -First 1
+    if (-not $found) { throw "the visual '$AltText' is not on the page" }
+    return $found
+}
+
+function Select-Inside($Elements, $Visual) {
+    $box = $Visual.Box
+    foreach ($element in Get-Visible $Elements) {
+        $point = Get-Center $element
+        if ($element.Name -ne $Visual.Name -and $point.X -ge $box.Left -and $point.X -le $box.Right -and $point.Y -ge $box.Top -and $point.Y -le $box.Bottom) { $element }
+    }
+}
+
+function Invoke-Slicer($Process, $Step) {
+    # Opens the list below the slicer, clicks the value and closes the list again.
+    $elements = @(Get-Element $Process)
+    $visual = Find-Visual $elements $Step.visual
+    $field = Select-Inside $elements $visual | Sort-Object { (Get-Center $_).Y } | Select-Object -Last 1
+    if (-not $field) { throw "the slicer has no field to open" }
+    $open = Get-Center $field
+    Invoke-Click $open.X $open.Y
+    $end = (Get-Date).AddSeconds(15)
+    do {
+        Start-Sleep 1
+        $value = Get-Visible @(Get-Element $Process) | Where-Object {
+            $_.Name -ceq $Step.name -and $_.Box.Top -ge $visual.Box.Bottom - 5 -and $_.Box.Bottom -le $visual.Box.Bottom + 400 -and
+            $_.Box.Left -ge $visual.Box.Left - 20 -and $_.Box.Right -le $visual.Box.Right + 80
+        } | Select-Object -Last 1
+    } while (-not $value -and (Get-Date) -lt $end)
+    if (-not $value) { throw "the open slicer does not show '$($Step.name)'" }
+    $point = Get-Center $value
+    Invoke-Click $point.X $point.Y
+    Start-Sleep 2
+    Invoke-Click $open.X $open.Y
+}
+
+function Invoke-Part($Process, $Step) {
+    # Clicks a page button or a bar. In Desktop, a page button needs the control key.
+    $elements = @(Get-Element $Process)
+    $part = Select-Inside $elements (Find-Visual $elements $Step.visual) | Where-Object { $_.Name -ceq $Step.name } | Select-Object -Last 1
+    if (-not $part) { throw "'$($Step.name)' is not in the visual '$($Step.visual)'" }
+    $point = Get-Center $part
+    Invoke-Click $point.X $point.Y -Control:($Step.kind -eq "page")
+}
+
+function Wait-Text($Process, [string[]]$Expected) {
+    # The expected texts that do not appear in time.
+    $end = (Get-Date).AddSeconds($StepSeconds)
+    do {
+        Start-Sleep 2
+        $texts = @(Get-Text $Process)
+        $missing = @($Expected | Where-Object { $_ -cnotin $texts })
+    } while ($missing -and (Get-Date) -lt $end)
+    $missing
+}
+
+function Test-Step([string]$Page, $List) {
+    # Tries the steps one after the other. Each needs the ones before it, so the first failure ends the test.
+    $opened = Open-Page $Page
+    try {
+        $number = 0
+        foreach ($step in $List) {
+            $number++
+            $name = "step-$number"
+            try {
+                if ($step.kind -eq "slicer") { Invoke-Slicer $opened.Process $step } else { Invoke-Part $opened.Process $step }
+                $missing = @(Wait-Text $opened.Process $step.expect)
+                if ($missing.Count -eq @($step.expect).Count - 1 -and $step.kind -eq "bar") {
+                    # Nothing but the page number is right: the first click may only have selected the chart.
+                    Write-Host "${name}: clicking the bar again"
+                    Invoke-Part $opened.Process $step
+                    $missing = @(Wait-Text $opened.Process $step.expect)
+                }
+                if ($missing) {
+                    $there = @(Get-Text $opened.Process) -cmatch "^(Page \d+ of \d+|.+ card)$" | Select-Object -Unique
+                    throw "missing: $($missing -join ' | '). On the page: $($there -join ' | ')"
+                }
+                Write-Host "${name}: $($step.title): $(@($step.expect).Count) texts as expected"
+            } catch {
+                $Problems.Add("$name ($($step.title)): $($_.Exception.Message)")
+                break
+            } finally { Save-Page $opened $name }
+        }
     } finally { Close-Project $opened }
 }
 
 # ---------------------------------------------------------------- main
 Import-Library
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
-Add-Type -Namespace PowerBiTest -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr info);'
+Add-Type -Namespace PowerBiTest -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr info); [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr info);'
 Set-DisplayResolution -Width 1920 -Height 1080 -Force
 Write-Host "Power BI Desktop $((Get-Item $Desktop).VersionInfo.ProductVersion)"
 $list = Get-Content $Queries -Raw -Encoding utf8 | ConvertFrom-Json
+$clicks = Get-Content $Steps -Raw -Encoding utf8 | ConvertFrom-Json
 $order = (Get-Content (Join-Path $Report "definition/pages/pages.json") -Raw -Encoding utf8 | ConvertFrom-Json).pageOrder
 
 try {
@@ -348,6 +473,7 @@ try {
         Save-Answer $opened $list "loose"
     } finally { Close-Project $opened }
     foreach ($page in $order) { Test-Page $page }
+    Test-Step $order[0] $clicks
 } catch {
     Save-Screen "error"
     Write-Host "$($_.ScriptStackTrace)"
@@ -355,5 +481,5 @@ try {
 }
 
 foreach ($problem in $Problems) { Write-Host "::error::$problem" }
-Write-Host "$($Problems.Count) problems, $($order.Count) pages"
+Write-Host "$($Problems.Count) problems, $($order.Count) pages, $($clicks.Count) steps"
 exit ($Problems.Count ? 1 : 0)
