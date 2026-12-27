@@ -190,7 +190,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Top 8 categories by item value (Brazilian reais)'"
+                  "Value": "'Top 7 categories by item value (Brazilian reais)'"
                 }
               }
             }
@@ -216,7 +216,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'Bar chart of the eight product categories with the highest item value in Brazilian reais.'"
+                  "Value": "'Bar chart of the seven product categories with the highest item value in Brazilian reais.'"
                 }
               }
             }
@@ -291,7 +291,7 @@
                         }
                       }
                     ],
-                    "Top": 8
+                    "Top": 7
                   }
                 }
               },
