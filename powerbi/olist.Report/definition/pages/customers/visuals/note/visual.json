@@ -1,0 +1,126 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "note",
+  "position": {
+    "x": 640,
+    "y": 614,
+    "z": 1300,
+    "height": 94,
+    "width": 624,
+    "tabOrder": 1300
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "First order = the first one in this data; the person may have bought before. Customers of the last months had less time to come back.",
+                    "textStyle": {
+                      "fontSize": "9pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Repeat customers have 2+ orders inside the selection. Read them with the third filter on All: \"First order\" leaves none, \"Repeat order\" counts only people with 2+ repeat orders.",
+                    "textStyle": {
+                      "fontSize": "9pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Item value per customer covers the selected orders only, without costs. It is not a lifetime value.",
+                    "textStyle": {
+                      "fontSize": "9pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "subTitle": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'First order = the first one in this data; the person may have bought before. Customers of the last months had less time to come back. Repeat customers have 2+ orders inside the selection. Read them with the third filter on All: \"First order\" leaves none, \"Repeat order\" counts only people with 2+ repeat orders. Item value per customer covers the selected orders only, without costs. It is not a lifetime value.'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

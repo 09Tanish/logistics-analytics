@@ -103,6 +103,7 @@ def test_original_file_in_sample_folder_is_blocked(sample_dir: Path) -> None:
         "data/olist.7z",
         "backup/olist.tar.gz",
         "powerbi/report.pbix",
+        "backup/cache.abf",
         "data/olist.parquet",
         "olist.sqlite",
         "db/olist_raw.ibd",
@@ -171,14 +172,117 @@ def test_kpi_reports_follow_the_same_rule() -> None:
 def test_synthetic_reports_only_in_docs_reports() -> None:
     assert check_file("docs/reports/data_quality_report_synthetic.md", _dq_md(SYN)) == []
     assert "report" in _rules("reports/data_quality_report_synthetic.md", _dq_md(SYN))
-    for file in sorted((PROJECT_ROOT / "docs/reports").iterdir()):
-        assert check_file(f"docs/reports/{file.name}", file.read_bytes()) == [], file.name
+    for file in sorted((PROJECT_ROOT / "docs/reports").glob("**/*_synthetic*/*.png")):
+        name = file.relative_to(PROJECT_ROOT).as_posix()
+        assert check_file(name, file.read_bytes()) == [], name
+    for file in sorted((PROJECT_ROOT / "docs/reports").glob("*.*")):
+        if file.name != "eda_interactive_synthetic.html":  # git-ignored
+            assert check_file(f"docs/reports/{file.name}", file.read_bytes()) == [], file.name
+
+
+@pytest.mark.parametrize("title", ["# EDA report", "# EDA insights", "# Management insights"])
+def test_eda_reports_follow_the_same_rule(title: str) -> None:
+    real, synthetic = (f"{title}\n\n**Dataset:** {x}\n".encode() for x in (REAL, SYN))
+    committed = "docs/reports/eda_report_synthetic.md"
+    assert "report" in _rules(committed, real)
+    assert "report" in _rules("notes/summary.md", real)
+    assert check_file(committed, synthetic) == []
+
+
+def test_charts_of_original_data_are_blocked() -> None:
+    real, synthetic = (f"\x89PNG Olist EDA chart. Dataset: {x}".encode() for x in (REAL, SYN))
+    folder = "docs/reports/eda_charts_synthetic"
+    assert check_file(f"{folder}/delay.png", synthetic) == []
+    assert "report" in _rules(f"{folder}/delay.png", real)
+    assert "report" in _rules(f"{folder}/delay.png", b"\x89PNG without a label")
+    assert "report" in _rules("docs/images/renamed.png", real)
+    assert "report" in _rules("eda_interactive_original.html", real)
+    assert check_file("docs/images/logo.png", b"\x89PNG another picture") == []
 
 
 def test_invalid_dataset_reports_are_blocked() -> None:
     label = "INVALID dataset: synthetic files mixed or modified (not real Olist data)"
     content = f"# Dataset profiling report\n\n**Dataset:** {label}\n".encode()
     assert "report" in _rules("docs/reports/profiling_report_synthetic.md", content)
+
+
+# ---------------------------------------------------------------- Power BI project
+MODEL = "powerbi/olist.SemanticModel/definition"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        'Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i44F", 0), 1)))',
+        '#table(type table [State = text, Value = Currency.Type], {{"SP", 1}, {"RJ", 2}})',
+        '#table({"State", "Value"}, {\n\t{"SP", 1},\n\t{"RJ", 2}\n})',
+        'Table.FromRows({{"SP", 1}, {"RJ", 2}}, {"State", "Value"})',
+        'Table.FromRecords({[State = "SP"], [State = "RJ"]})',
+        'DATATABLE("State", STRING, {{"SP"}, {"RJ"}})',
+    ],
+)
+def test_rows_inside_the_power_bi_model_are_blocked(query: str) -> None:
+    assert _rules(f"{MODEL}/tables/Pasted.tmdl", f"\t\tsource = {query}\n".encode()) == {
+        "data-file"
+    }
+    model_bim = json.dumps({"expression": query}).encode()
+    assert "data-file" in _rules("other/model.bim", model_bim)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        '#"Warehouse table"("dim_seller")',
+        "#table(type table [Schema = text, Label = text], {{Schema, Label}})",
+        '#table(type table [A = text], {{Name}}), T = F(S, {{"a", "b"}, {"c", "d"}})',
+        'Table.FromRecords({[Schema = Schema, Label = "x"]})',
+        'Table.TransformColumnTypes(Source, {{"a", type text}, {"b", Int64.Type}})',
+    ],
+)
+def test_queries_without_data_pass(query: str) -> None:
+    content = f"\t\tsource = {query}\n".encode()
+    assert check_file(f"{MODEL}/tables/Seller.tmdl", content) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "powerbi/olist.Report/StaticResources/RegisteredResources/page.png",
+        "powerbi/screenshots/Overview.JPG",
+        "powerbi/export.xlsx",
+        "powerbi/data.csv",
+    ],
+)
+def test_pictures_and_exports_in_the_power_bi_folder_are_blocked(path: str) -> None:
+    assert "report" in _rules(path, b"x")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"expression 'MySQL password' = \"{FAKE_SECRET}\" meta [IsParameterQuery=true]",
+        f'Source = MySQL.Database(Server, Schema, [Password = "{FAKE_SECRET}"])',
+        f'Source = Odbc.DataSource("driver=MySQL;uid=olist_bi;Pwd={FAKE_SECRET};")',
+    ],
+)
+def test_passwords_in_power_bi_queries_are_blocked(line: str) -> None:
+    findings = check_file(f"{MODEL}/expressions.tmdl", line.encode())
+    assert [f.rule for f in findings] == ["credentials"]
+    assert FAKE_SECRET not in str(findings[0])
+
+
+def test_git_ignores_the_local_files_of_power_bi_desktop() -> None:
+    if not _git_available(PROJECT_ROOT):
+        pytest.skip("not a git checkout")
+    local = [
+        "powerbi/olist.SemanticModel/.pbi/cache.abf",
+        "powerbi/olist.Report/.pbi/localSettings.json",
+        "powerbi/olist.pbix",
+        "cache.abf",
+    ]
+    committed = [f"{MODEL}/expressions.tmdl", "powerbi/olist.pbip", "powerbi/olist.pbit"]
+    result = _git(PROJECT_ROOT, "check-ignore", "--no-index", *local, *committed)
+    assert result.stdout.split() == local
 
 
 # ---------------------------------------------------------------- credentials
@@ -259,6 +363,9 @@ def test_key_files_are_blocked(path: str) -> None:
         "data/exports/summary.txt",
         "reports/notes.txt",
         "site/index.html",
+        "powerbi/olist.SemanticModel/.pbi/cache.abf",
+        "powerbi/olist.Report/.pbi/localSettings.json",
+        "elsewhere/copy.SemanticModel/.pbi/editorSettings.json",
         "src/olist_analytics.egg-info/PKG-INFO",
     ],
 )

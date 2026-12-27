@@ -37,9 +37,12 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
 ]
+# For olist-eda. Keep in sync with requirements-analysis.txt (all but JupyterLab).
 analysis = [
-    "matplotlib>=3.8",
-    "seaborn>=0.13",
+    "matplotlib>=3.8,<3.13",  # 3.13 removes an option that seaborn 0.13 uses
+    "plotly>=5.20,<7",
+    "scipy>=1.13,<2",
+    "seaborn>=0.13,<1",
     "jupyterlab>=4.0",
 ]
 
@@ -51,6 +54,7 @@ olist-pipeline = "olist_analytics.pipeline:main"
 olist-profile = "olist_analytics.profiling:main"
 olist-admin = "olist_analytics.admin:main"
 olist-dashboard = "olist_analytics.dashboard:main"
+olist-eda = "olist_analytics.eda.run_eda:main"
 olist-check-repo = "olist_analytics.repo_guard:main"
 
 [tool.setuptools.packages.find]
@@ -114,8 +118,9 @@ mypy_path = "src"
 files = ["src", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
-# pandas 3 ships without type information and pandas-stubs lags behind it.
-module = ["pandas", "pandas.*"]
+# pandas 3 ships without type information and pandas-stubs lags behind it. The others
+# have none either.
+module = ["pandas", "pandas.*", "plotly.*", "scipy", "scipy.*", "seaborn"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

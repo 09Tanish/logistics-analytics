@@ -42,7 +42,7 @@ class ExportError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class CheckedRun:
-    """A pipeline run on synthetic data whose checks all ran and none failed."""
+    """A pipeline run whose data-quality checks all ran and none failed."""
 
     staging_run_id: int
     dq_run_id: int
@@ -50,6 +50,7 @@ class CheckedRun:
     passed: int
     warnings: int
     finished_at_utc: datetime
+    is_synthetic: bool = True
 
 
 def bi_settings(settings: Settings, environ: Mapping[str, str] | None = None) -> Settings:
@@ -71,8 +72,13 @@ def bi_settings(settings: Settings, environ: Mapping[str, str] | None = None) ->
     return replace(settings, db=db)
 
 
-def checked_run(conn: Connection, db: DatabaseSettings) -> CheckedRun:
+def checked_run(
+    conn: Connection, db: DatabaseSettings, *, synthetic_only: bool = True
+) -> CheckedRun:
     """The latest pipeline run, if its KPIs may be shown.
+
+    ``synthetic_only=False`` also accepts original data, for reports that stay on this
+    computer.
 
     Raises:
         ExportError: the latest run did not finish, its data is not synthetic, or
@@ -89,7 +95,7 @@ def checked_run(conn: Connection, db: DatabaseSettings) -> CheckedRun:
         raise ExportError(f"{db.staging_schema} holds no data. {LOAD_SAMPLE}")
     if run.status != "succeeded":
         raise ExportError(f"The latest staging run has not succeeded (status: {run.status}).")
-    if run.is_synthetic != 1:
+    if synthetic_only and run.is_synthetic != 1:
         raise ExportError(
             f"{db.staging_schema} does not hold synthetic data. "
             "The dashboard only ever shows the synthetic sample."
@@ -103,8 +109,8 @@ def checked_run(conn: Connection, db: DatabaseSettings) -> CheckedRun:
     ).first()
     if checks is None or checks.staging_run_id != run.run_id:
         raise ExportError(
-            "The latest data has not been checked. "
-            f"Run: olist-pipeline quality --schema-prefix {TEST_PREFIX}"
+            f"The latest data in {db.staging_schema} has not been checked. "
+            f"Run: olist-pipeline quality (for the sample with --schema-prefix {TEST_PREFIX})"
         )
     if checks.total_checks != len(all_checks()):
         raise ExportError(f"{checks.total_checks} of {len(all_checks())} data-quality checks ran.")
@@ -117,6 +123,7 @@ def checked_run(conn: Connection, db: DatabaseSettings) -> CheckedRun:
         checks.passed,
         checks.warnings,
         checks.finished_at_utc,
+        run.is_synthetic == 1,
     )
 
 

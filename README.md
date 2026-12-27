@@ -12,13 +12,19 @@ It covers:
   choose months, compare states and sellers, open the orders behind a KPI and save
   them as CSV. CI builds it
   as a [download](docs/DASHBOARD.md#open-the-page-from-ci).
-- **Power BI**: dashboards on top of the warehouse views (later phase).
+- **Exploratory analysis in Python**: `olist-eda` writes a report, charts and business
+  insights, and separates verified findings from hypotheses ([docs/EDA.md](docs/EDA.md)).
+- **Power BI**: an interactive report for managers on top of the warehouse, stored as text
+  files without data ([docs/POWERBI.md](docs/POWERBI.md)).
 
-> **Status: Phase 2 (KPIs and cloud access) is under way.** Done: the three-layer
+> **Status: Phase 3 (Power BI and insights) is under way.** Done: the three-layer
 > MySQL pipeline with cleaning, audit trail, data-quality checks and star schema
 > (Phase 1, [docs/DATA_ENGINEERING.md](docs/DATA_ENGINEERING.md)), the KPI views
-> ([docs/KPIS.md](docs/KPIS.md)) and an interactive web dashboard on synthetic data
-> ([docs/DASHBOARD.md](docs/DASHBOARD.md)). The dashboard is not online:
+> ([docs/KPIS.md](docs/KPIS.md)), an interactive web dashboard on synthetic data
+> ([docs/DASHBOARD.md](docs/DASHBOARD.md)), the exploratory analysis
+> ([docs/EDA.md](docs/EDA.md)) and the Power BI report
+> ([docs/POWERBI.md](docs/POWERBI.md)), which is checked with synthetic data only and not
+> yet with MySQL on the owner's computer. The dashboard is not online:
 > [public hosting is deferred](docs/DASHBOARD.md#public-hosting-is-deferred). A copy of
 > the synthetic sample in TiDB Cloud is deferred too; nothing needs it
 > ([docs/CLOUD_DATABASE.md](docs/CLOUD_DATABASE.md)).
@@ -42,6 +48,8 @@ It covers:
  data-quality checks on all layers ─► reports/
                 ▼  only if none failed, and only for synthetic data
  web dashboard  one page built from one data file (dashboard/ ─► site/)
+
+ MySQL  olist_warehouse ─► Power BI Desktop on your computer (powerbi/, read-only account)
 ```
 
 Synthetic data and tests use separate schemas (`olist_test_raw`,
@@ -57,17 +65,17 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 ├── data/
 │   ├── raw/               ORIGINAL Olist CSVs go here (git-ignored)
 │   ├── processed/         intermediate outputs (git-ignored)
-│   ├── exports/           CSV exports for BI fallback (git-ignored)
+│   ├── exports/           your own CSV exports (git-ignored)
 │   └── sample/            SYNTHETIC test data (committed, clearly labelled)
 ├── docs/                  dataset, data engineering, cleaning rules, data quality,
-│   │                      data dictionary, dimensional model, KPIs, dashboard,
-│   │                      cloud database
+│   │                      data dictionary, dimensional model, KPIs, EDA, dashboard,
+│   │                      Power BI, cloud database
 │   └── reports/           example reports from the SYNTHETIC sample
-├── notebooks/             exploratory analysis (later phase)
-├── powerbi/               Power BI templates and DAX docs (later phase)
+├── notebooks/             your own notebooks (empty)
+├── powerbi/               Power BI project (text files, no data) and measure list
 ├── scripts/
 │   ├── ci/                provision a throwaway test database, verify the
-│   │                      reports, the dashboard and the cloud copy
+│   │                      reports, the dashboard, Power BI and the cloud copy
 │   ├── cloud/             disposable development database on Linux
 │   └── windows/           PowerShell set-up for local development
 ├── sql/
@@ -93,6 +101,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 │   ├── kpi_export.py      KPIs of a checked, synthetic run for the dashboard
 │   ├── kpi_ranges.py      the KPI views for any range of months
 │   ├── dashboard.py       `olist-dashboard` CLI: builds the web page
+│   ├── eda/               `olist-eda` CLI: exploratory analysis, charts, insights
 │   └── logging_utils.py
 ├── tests/                 unit tests, plus integration tests (MySQL) and
                            real-data tests that are skipped unless configured
@@ -105,7 +114,7 @@ Synthetic data and tests use separate schemas (`olist_test_raw`,
 |---|---|---|
 | Python | 3.11 – 3.13 | the `py` launcher on Windows |
 | MySQL Server | 8.0+ | with MySQL Workbench for admin tasks |
-| Power BI Desktop | latest | Windows only; needs the MySQL connector (later phase) |
+| Power BI Desktop | latest | only for the Power BI report; Windows only; needs the [MySQL connector](powerbi/README.md) |
 | Git | any recent | |
 
 ## Browser set-up (GitHub Codespaces, synthetic data only)
@@ -184,6 +193,19 @@ olist-pipeline run --sample --schema-prefix olist_test
 olist-dashboard                              # the page: site/index.html
 ```
 
+## Power BI report
+
+`powerbi/olist.pbip` answers questions about sales, delivery, customers, sellers and
+products, with filters that all pages share. It holds no data: open it in Power BI
+Desktop on Windows and load your own warehouse.
+
+- [docs/POWERBI.md](docs/POWERBI.md): the pages, how to read the numbers, what is checked
+- [powerbi/README.md](powerbi/README.md): install, connect, refresh, what never to commit
+- [docs/POWERBI_MODEL.md](docs/POWERBI_MODEL.md) and [powerbi/measures.md](powerbi/measures.md):
+  tables and measures
+- [Management insights](docs/reports/management_insights_synthetic.md): an example report
+  from the SYNTHETIC sample
+
 ## Continuous integration
 
 The same checks on your own machine: `python ci/local.py ci-full` ([how it works](docs/LOCAL_TESTING.md)).
@@ -197,7 +219,8 @@ only**. These jobs use no secrets and no cloud services:
 - on MySQL 8.0, MySQL 8.4, TiDB 7.5 and TiDB 8.5: the account templates,
   `olist-admin migrate`, the insert-only check, the full pipeline, all 156
   data-quality checks, every KPI view (both reports must be byte-identical to
-  the committed ones), the dashboard and the integration tests. A failed check
+  the committed ones), the dashboard, the exploratory analysis (its reports must equal
+  the committed ones, too) and the integration tests. A failed check
   stops the job before the dashboard is built. Chrome must then show exactly the
   committed numbers. A skipped database test fails the job;
 - the Codespaces container: its set-up script and the integration tests in it;
@@ -207,6 +230,10 @@ On the base branch, one more job follows if all of these have passed. It loads t
 same sample into TiDB Cloud and fails if any KPI differs from MySQL 8. No other job
 gets a secret. Until the database is
 [set up](docs/CLOUD_DATABASE.md), GitHub skips this job.
+
+A second workflow, `.github/workflows/powerbi.yml`, opens the Power BI project with the
+synthetic sample in Power BI Desktop on Windows and compares its numbers with SQL
+([How the numbers are checked](docs/POWERBI.md#how-the-numbers-are-checked)).
 
 Dependencies are installed from `requirements.lock`, which pins every version
 and hash for Python 3.11 – 3.13 on Windows and Linux. Only prebuilt wheels are
@@ -227,6 +254,7 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
 | `olist-pipeline run` | Load raw → staging → warehouse with its KPI views, then run the data-quality checks |
 | `olist-pipeline <step>` | Run one step: `init-db`, `ingest`, `stage`, `warehouse` or `quality` |
 | `olist-dashboard` | Build the web page with the KPIs of the synthetic sample in `site/` |
+| `olist-eda` | Explore the warehouse: report, insights and charts (`--schema-prefix olist_test` for the sample) |
 | `olist-admin migrate` | Administrator: create or migrate the raw tables |
 | `olist-admin check-permissions` | Verify the pipeline user cannot change raw records |
 | `olist-check-repo` | Check staged files for original data, real reports, credentials and artefacts (`--all`: whole tree) |
@@ -245,7 +273,7 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
   `olist-check-repo`) also inspects every staged file by name and content.
   It refuses: Olist source files by name or header anywhere outside
   `data/sample`; sample files whose SHA-256 differs from the synthetic
-  fingerprints; archives, Power BI, database files and SQL dumps; generated
+  fingerprints; archives, Power BI files with data, database files and SQL dumps; generated
   reports outside `docs/reports/*_synthetic.*` or not labelled SYNTHETIC;
   `.env` files, keys and literal passwords (including the values in your
   local `.env`); virtual environments, caches, logs, the built dashboard and
@@ -291,7 +319,9 @@ CI publishes nothing. It keeps the dashboard from the MySQL 8.4 job as a downloa
 | 2 | Public hosting of the dashboard | deferred |
 | 2 | Checked connections to remote databases and a guide for the cloud database | ✅ |
 | 2 | Cloud database with a weekly run | deferred |
-| later | Python EDA, Power BI model and dashboards, insights report | ⏳ |
+| 2 | Python exploratory data analysis: report, charts and insights | ✅ |
+| 3 | Power BI model, measures and pages; example insights report, on synthetic data | ✅ |
+| 3 | Power BI with MySQL and the original data, on the owner's computer | ⏳ |
 
 ## Dataset attribution and licence
 

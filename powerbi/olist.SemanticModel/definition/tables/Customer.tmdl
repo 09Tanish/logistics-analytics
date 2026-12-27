@@ -1,0 +1,60 @@
+/// One row per customer ID of an order. A person who orders again has several: count people with Person ID.
+table Customer
+
+	/// Key of the warehouse, valid for one build only
+	column 'Customer key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Customer key
+
+	/// Identifies the person across orders
+	column 'Person ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Person ID
+
+	/// City of the customer, as in the source. Cities in two states can share a name.
+	column 'Customer city'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Customer city
+
+	/// Two-letter state of the customer, or "unknown"
+	column 'Customer state'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Customer state
+
+	partition Customer = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("dim_customer"),
+				    Selected = Table.SelectColumns(
+				        Source,
+				        {"customer_key", "customer_unique_id", "city", "state"}
+				    ),
+				    Typed = Table.TransformColumnTypes(
+				        Selected,
+				        {
+				            {"customer_key", Int64.Type},
+				            {"customer_unique_id", type text},
+				            {"city", type text},
+				            {"state", type text}
+				        }
+				    ),
+				    Known = Table.ReplaceValue(Typed, null, "unknown", Replacer.ReplaceValue, {"state"}),
+				    Renamed = Table.RenameColumns(
+				        Known,
+				        {
+				            {"customer_key", "Customer key"},
+				            {"customer_unique_id", "Person ID"},
+				            {"city", "Customer city"},
+				            {"state", "Customer state"}
+				        }
+				    )
+				in
+				    Renamed

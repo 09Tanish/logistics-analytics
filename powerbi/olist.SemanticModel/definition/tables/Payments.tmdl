@@ -1,0 +1,70 @@
+/// One row per payment record. An order can have several.
+table Payments
+
+	/// Order of the payment
+	column 'Order key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Order key
+
+	/// Position of the payment in its order
+	column 'Payment number'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Payment number
+
+	/// Payment type, as in the source
+	column 'Payment type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Payment type
+
+	/// Number of installments of this payment
+	column Installments
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Installments
+
+	/// Amount of this payment in Brazilian reais
+	column 'Payment amount'
+		dataType: decimal
+		isHidden
+		formatString: #,0.00
+		summarizeBy: none
+		sourceColumn: Payment amount
+
+	partition Payments = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("fact_payments"),
+				    Selected = Table.SelectColumns(
+				        Source,
+				        {"order_key", "payment_sequential", "payment_type", "payment_installments", "payment_value"}
+				    ),
+				    Typed = Table.TransformColumnTypes(
+				        Selected,
+				        {
+				            {"order_key", Int64.Type},
+				            {"payment_sequential", Int64.Type},
+				            {"payment_type", type text},
+				            {"payment_installments", Int64.Type},
+				            {"payment_value", Currency.Type}
+				        }
+				    ),
+				    Renamed = Table.RenameColumns(
+				        Typed,
+				        {
+				            {"order_key", "Order key"},
+				            {"payment_sequential", "Payment number"},
+				            {"payment_type", "Payment type"},
+				            {"payment_installments", "Installments"},
+				            {"payment_value", "Payment amount"}
+				        }
+				    )
+				in
+				    Renamed

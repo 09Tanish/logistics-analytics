@@ -1,0 +1,424 @@
+table KPIs
+
+	/// Number of orders; with a seller, category or payment type, orders with at least one such item or payment.
+	measure 'Orders' =
+			CALCULATE(
+				COUNTROWS(Orders),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Orders
+
+	/// Orders as a share of the orders of all statuses within the other filters.
+	measure 'Orders %' = DIVIDE([Orders], CALCULATE([Orders], REMOVEFILTERS(Orders[Order status])))
+		formatString: 0.0%
+		displayFolder: Orders
+
+	/// Number of orders with at least one item in the selection.
+	measure 'Orders with items' =
+			CALCULATE(
+				DISTINCTCOUNT(Items[Order key]),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Orders
+
+	/// Date of the first purchase in the selection.
+	measure 'First order date' =
+			CALCULATE(
+				MIN(Orders[Purchase date]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: yyyy-mm-dd
+		displayFolder: Orders
+
+	/// Date of the last purchase in the selection.
+	measure 'Last order date' =
+			CALCULATE(
+				MAX(Orders[Purchase date]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: yyyy-mm-dd
+		displayFolder: Orders
+
+	/// Average number of orders per calendar day from the first to the last order date in the selection.
+	measure 'Orders per day' = DIVIDE([Orders], INT([Last order date] - [First order date]) + 1)
+		formatString: #,0.00
+		displayFolder: Orders
+
+	/// Sum of the item prices in Brazilian reais, without freight and including canceled orders.
+	measure 'Item value' =
+			CALCULATE(
+				SUM(Items[Price]),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Sales
+
+	/// Sum of the freight charged, in Brazilian reais.
+	measure 'Freight' =
+			CALCULATE(
+				SUM(Items[Freight]),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Sales
+
+	/// Freight as a share of the item value.
+	measure 'Freight %' = DIVIDE([Freight], [Item value])
+		formatString: 0.0%
+		displayFolder: Sales
+
+	/// Number of items.
+	measure 'Items' =
+			CALCULATE(
+				COUNTROWS(Items),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Sales
+
+	/// Item value per order with items, in Brazilian reais and without freight.
+	measure 'Average order value' = DIVIDE(CONVERT([Item value], DOUBLE), [Orders with items])
+		formatString: #,0.00
+		displayFolder: Sales
+
+	/// Item value per item, in Brazilian reais.
+	measure 'Average item price' = DIVIDE(CONVERT([Item value], DOUBLE), [Items])
+		formatString: #,0.00
+		displayFolder: Sales
+
+	/// Average product weight of the items in grams, leaving out items of unknown weight.
+	measure 'Average item weight' =
+			CALCULATE(
+				DIVIDE(
+					SUMX(Items, RELATED(Product[Weight g])),
+					COUNTX(Items, RELATED(Product[Weight g]))
+				),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Sales
+
+	/// Item value of the same dates one year earlier, up to the last order date and only if the data covers that whole earlier period.
+	measure 'Item value previous year' =
+			VAR FirstDataDay = CALCULATE(MIN(Orders[Purchase date]), REMOVEFILTERS())
+			VAR LastDataDay = CALCULATE(MAX(Orders[Purchase date]), REMOVEFILTERS())
+			VAR SelectedDays = FILTER(DISTINCT('Date'[Date]), 'Date'[Date] <= LastDataDay)
+			VAR EarlierDays = SELECTCOLUMNS(SelectedDays, "Earlier day", EDATE('Date'[Date], -12))
+			VAR FirstEarlierDay = MINX(EarlierDays, [Earlier day])
+			RETURN
+				IF(
+					NOT ISBLANK(FirstEarlierDay) && FirstEarlierDay >= FirstDataDay,
+					CALCULATE([Item value], REMOVEFILTERS('Date'), TREATAS(EarlierDays, 'Date'[Date]))
+				)
+		formatString: #,0
+		displayFolder: Trend
+
+	/// Change of the item value against the same dates one year earlier.
+	measure 'Item value vs previous year %' =
+			VAR YearBefore = [Item value previous year]
+			RETURN
+				DIVIDE([Item value] - YearBefore, YearBefore)
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Trend
+
+	/// Orders of the same dates one year earlier, up to the last order date and only if the data covers that whole earlier period.
+	measure 'Orders previous year' =
+			VAR FirstDataDay = CALCULATE(MIN(Orders[Purchase date]), REMOVEFILTERS())
+			VAR LastDataDay = CALCULATE(MAX(Orders[Purchase date]), REMOVEFILTERS())
+			VAR SelectedDays = FILTER(DISTINCT('Date'[Date]), 'Date'[Date] <= LastDataDay)
+			VAR EarlierDays = SELECTCOLUMNS(SelectedDays, "Earlier day", EDATE('Date'[Date], -12))
+			VAR FirstEarlierDay = MINX(EarlierDays, [Earlier day])
+			RETURN
+				IF(
+					NOT ISBLANK(FirstEarlierDay) && FirstEarlierDay >= FirstDataDay,
+					CALCULATE([Orders], REMOVEFILTERS('Date'), TREATAS(EarlierDays, 'Date'[Date]))
+				)
+		formatString: #,0
+		displayFolder: Trend
+
+	/// Change of the number of orders against the same dates one year earlier.
+	measure 'Orders vs previous year %' =
+			VAR YearBefore = [Orders previous year]
+			RETURN
+				DIVIDE([Orders] - YearBefore, YearBefore)
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Trend
+
+	/// Orders with the status delivered and a delivery date.
+	measure 'Delivered orders' =
+			CALCULATE(
+				COUNT(Orders[Delivery days]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Delivery
+
+	/// Delivered orders that arrived after the estimated date.
+	measure 'Late orders' =
+			CALCULATE(
+				COUNT(Orders[Days late]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Delivery
+
+	/// Delivered orders that were not late, as a share of the delivered orders.
+	measure 'On-time %' = DIVIDE([Delivered orders] - [Late orders], [Delivered orders])
+		formatString: 0.0%
+		displayFolder: Delivery
+
+	/// Late orders as a share of the delivered orders.
+	measure 'Late %' = DIVIDE([Late orders] + 0, [Delivered orders])
+		formatString: 0.0%
+		displayFolder: Delivery
+
+	/// Average days from purchase to delivery.
+	measure 'Average delivery days' =
+			CALCULATE(
+				DIVIDE(CONVERT(SUM(Orders[Delivery days]), DOUBLE), COUNT(Orders[Delivery days])),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// Average days after the estimated date, for late orders only.
+	measure 'Average days late' =
+			CALCULATE(
+				DIVIDE(SUM(Orders[Days late]), COUNT(Orders[Days late])),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// Average days from purchase to payment approval, for measured orders.
+	measure 'Average approval days' =
+			CALCULATE(
+				DIVIDE(SUM(Orders[Approval seconds]), 86400 * COUNT(Orders[Approval seconds])),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// Average days from approval to handover to the carrier, for measured orders.
+	measure 'Average handling days' =
+			CALCULATE(
+				DIVIDE(SUM(Orders[Handling seconds]), 86400 * COUNT(Orders[Handling seconds])),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// Average days from handover to delivery, for measured orders.
+	measure 'Average transit days' =
+			CALCULATE(
+				DIVIDE(SUM(Orders[Transit seconds]), 86400 * COUNT(Orders[Transit seconds])),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// Delivered orders with all four timestamps, which the three stage averages cover.
+	measure 'Measured orders' =
+			CALCULATE(
+				COUNT(Orders[Handling seconds]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Delivery
+
+	/// Average days from the purchase date to the estimated date, for delivered orders only.
+	measure 'Average promised days' =
+			CALCULATE(
+				DIVIDE(SUM(Orders[Promised days]), COUNT(Orders[Promised days])),
+				KEEPFILTERS(Orders[Is delivered] = 1),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// Average days from the estimated date to the delivery date, for delivered orders only, below zero if they arrive early.
+	measure 'Average days vs promise' =
+			CALCULATE(
+				DIVIDE(SUM(Orders[Days vs promise]), COUNT(Orders[Days vs promise])),
+				KEEPFILTERS(Orders[Is delivered] = 1),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Delivery
+
+	/// On-time share, shown only from 10 delivered orders, for ranking states and sellers.
+	measure 'On-time % (10+ deliveries)' = IF([Delivered orders] >= 10, [On-time %])
+		formatString: 0.0%
+		displayFolder: Delivery
+
+	/// Number of reviews; an order can have several.
+	measure 'Reviews' =
+			CALCULATE(
+				COUNTROWS(Reviews),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Reviews
+
+	/// Average review score, from 1 (worst) to 5 (best).
+	measure 'Average review score' =
+			CALCULATE(
+				DIVIDE(SUM(Reviews[Score]), COUNTROWS(Reviews)),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Reviews
+
+	/// Number of different people with an order in the selection.
+	measure 'Customers' =
+			CALCULATE(
+				DISTINCTCOUNT(Orders[Person ID]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Customers
+
+	/// Number of people with two or more orders in the selection.
+	measure 'Repeat customers' =
+			CALCULATE(
+				COUNTROWS(
+					FILTER(
+						ADDCOLUMNS(
+							DISTINCT(Orders[Person ID]),
+							"Orders of person", CALCULATE(COUNTROWS(Orders))
+						),
+						[Orders of person] > 1
+					)
+				),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Customers
+
+	/// Repeat customers as a share of the customers.
+	measure 'Repeat customer %' = DIVIDE([Repeat customers] + 0, [Customers])
+		formatString: 0.0%
+		displayFolder: Customers
+
+	/// Average number of orders per customer in the selection.
+	measure 'Orders per customer' = DIVIDE([Orders], [Customers])
+		formatString: #,0.00
+		displayFolder: Customers
+
+	/// Item value per customer in the selection, in Brazilian reais; not a lifetime value.
+	measure 'Item value per customer' = DIVIDE(CONVERT([Item value], DOUBLE), [Customers])
+		formatString: #,0.00
+		displayFolder: Customers
+
+	/// Orders that were the first of their customer in the whole data.
+	measure 'First orders' = CALCULATE([Orders], KEEPFILTERS(Orders[Order type] = "First order"))
+		formatString: #,0
+		displayFolder: Customers
+
+	/// Orders of customers who had already ordered before in the data.
+	measure 'Repeat orders' = CALCULATE([Orders], KEEPFILTERS(Orders[Order type] = "Repeat order"))
+		formatString: #,0
+		displayFolder: Customers
+
+	/// Repeat orders as a share of the orders.
+	measure 'Repeat order %' = DIVIDE([Repeat orders] + 0, [Orders])
+		formatString: 0.0%
+		displayFolder: Customers
+
+	/// Number of payment records; an order can have several.
+	measure 'Payments' =
+			CALCULATE(
+				COUNTROWS(Payments),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Payments
+
+	/// Sum of the payments in Brazilian reais.
+	measure 'Payment value' =
+			CALCULATE(
+				SUM(Payments[Payment amount]),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Payments
+
+	/// Payment value as a share of all payment types within the other filters.
+	measure 'Payment value %' = DIVIDE([Payment value], CALCULATE([Payment value], REMOVEFILTERS(Payments[Payment type])))
+		formatString: 0.0%
+		displayFolder: Payments
+
+	/// Average number of installments per payment record.
+	measure 'Average installments' =
+			CALCULATE(
+				DIVIDE(SUM(Payments[Installments]), COUNTROWS(Payments)),
+				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0.00
+		displayFolder: Payments
+
+	/// Number of different sellers with an item in the selection.
+	measure 'Sellers' =
+			CALCULATE(
+				DISTINCTCOUNT(Items[Seller key]),
+				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
+				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
+			)
+		formatString: #,0
+		displayFolder: Sellers
+
+	/// Says whether the report shows the synthetic sample or the original data.
+	measure 'Dataset label' = MAX('Data source'[Label])
+		displayFolder: About
+
+	column Dummy
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Dummy
+
+	partition KPIs = m
+		mode: import
+		source = #table(type table [#"Dummy" = text], {{"x"}})

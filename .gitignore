@@ -21,9 +21,12 @@ product_category_name_translation.csv
 *.7z
 *.tar.gz
 
-# Power BI: .pbix files in Import mode embed the full dataset.
-# Commit the data-free template (.pbit) instead.
+# Power BI: .pbix files in Import mode embed the full dataset, and so does the
+# cache (.pbi/cache.abf) next to a Power BI project. Commit the project files
+# (.pbip, .tmdl, .json): they hold the model and the report, not the data.
 *.pbix
+*.abf
+.pbi/
 !powerbi/**/*.pbit
 
 # =====================================================================
@@ -72,6 +75,7 @@ docs/reports/*
 !docs/reports/README.md
 !docs/reports/*_synthetic.md
 !docs/reports/*_synthetic.json
+!docs/reports/eda_charts_synthetic/
 
 # Dashboard built by olist-dashboard
 /site/
