@@ -1,0 +1,31 @@
+/// One row that says which data the file holds.
+table 'Data source'
+	isHidden
+
+	/// Warehouse schema that was loaded
+	column Schema
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Schema
+
+	/// Text for the pages: synthetic sample or original data
+	column Label
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Label
+
+	partition 'Data source' = m
+		mode: import
+		source =
+				let
+				    Schema = #"Warehouse schema",
+				    Label =
+				        if Text.StartsWith(Schema, "olist_test") then
+				            "SYNTHETIC sample data (not real Olist data)"
+				        else
+				            "Original Olist data. Keep this file on your computer.",
+				    Result = #table(type table [Schema = text, Label = text], {{Schema, Label}})
+				in
+				    Result

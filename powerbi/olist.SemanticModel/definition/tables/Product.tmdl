@@ -1,0 +1,60 @@
+/// One row per product.
+table Product
+
+	/// Key of the warehouse, valid for one build only
+	column 'Product key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Product key
+
+	/// Anonymous product ID from the source
+	column 'Product ID'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Product ID
+
+	/// Product category in English, or "unknown"
+	column Category
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Category
+
+	/// Weight in grams. Blank if unknown.
+	column 'Weight g'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: Weight g
+
+	partition Product = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("dim_product"),
+				    Selected = Table.SelectColumns(
+				        Source,
+				        {"product_key", "product_id", "category_name_english", "weight_g"}
+				    ),
+				    Typed = Table.TransformColumnTypes(
+				        Selected,
+				        {
+				            {"product_key", Int64.Type},
+				            {"product_id", type text},
+				            {"category_name_english", type text},
+				            {"weight_g", Int64.Type}
+				        }
+				    ),
+				    Renamed = Table.RenameColumns(
+				        Typed,
+				        {
+				            {"product_key", "Product key"},
+				            {"product_id", "Product ID"},
+				            {"category_name_english", "Category"},
+				            {"weight_g", "Weight g"}
+				        }
+				    )
+				in
+				    Renamed

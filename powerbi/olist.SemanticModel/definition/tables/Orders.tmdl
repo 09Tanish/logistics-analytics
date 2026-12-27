@@ -1,0 +1,302 @@
+/// One row per order, with the definitions of the SQL view order_measures.
+table Orders
+
+	/// Key of the warehouse, valid for one build only
+	column 'Order key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Order key
+
+	/// Customer of the order
+	column 'Customer key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Customer key
+
+	/// Person who ordered. The same person can have several customer keys.
+	column 'Person ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Person ID
+
+	/// Day of the purchase. Use the columns of Date instead.
+	column 'Purchase date'
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Purchase date
+
+	/// Time of the purchase
+	column 'Purchase time'
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd hh:nn:ss
+		summarizeBy: none
+		sourceColumn: Purchase time
+
+	/// Anonymous order ID from the source
+	column 'Order ID'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Order ID
+
+	/// Order status, as in the source
+	column 'Order status'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Order status
+
+	/// Delivery compared with the estimated date, from early to late
+	column 'Delivery result'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Delivery result
+		sortByColumn: 'Delivery result order'
+
+	/// 1 = earliest, 5 = not delivered. Sorts Delivery result.
+	column 'Delivery result order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Delivery result order
+
+	/// 1 = status delivered and a delivery date, else 0
+	column 'Is delivered'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Is delivered
+
+	/// 1 = delivered after the estimated date, 0 = on time, blank = not delivered
+	column 'Is late'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Is late
+
+	/// Days from purchase to delivery. Blank if not delivered.
+	column 'Delivery days'
+		dataType: decimal
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: Delivery days
+
+	/// Delivery date minus estimated date in days: above 0 is late. Blank if not delivered.
+	column 'Days vs promise'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Days vs promise
+
+	/// Days after the estimated date. Blank unless delivered late.
+	column 'Days late'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Days late
+
+	/// Days from the purchase to the estimated delivery date
+	column 'Promised days'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Promised days
+
+	/// Purchase to payment approval. Blank unless delivered with all four times.
+	column 'Approval seconds'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Approval seconds
+
+	/// Approval to handover to the carrier. Can be negative. Blank unless delivered with all four times.
+	column 'Handling seconds'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Handling seconds
+
+	/// Handover to delivery. Blank unless delivered with all four times.
+	column 'Transit seconds'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Transit seconds
+
+	/// Sum of the item prices of the order in Brazilian reais, without freight
+	column 'Order item value'
+		dataType: decimal
+		formatString: #,0.00
+		summarizeBy: none
+		sourceColumn: Order item value
+
+	/// Sum of the freight of the order in Brazilian reais
+	column 'Order freight'
+		dataType: decimal
+		formatString: #,0.00
+		summarizeBy: none
+		sourceColumn: Order freight
+
+	/// Number of reviews of the order
+	column 'Review count'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Review count
+
+	/// Sum of the review scores of the order
+	column 'Review score total'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Review score total
+
+	/// 1 = first order of this person in the data, 2 = second. Does not change with filters.
+	column 'Order number of customer' =
+			ROWNUMBER(
+			    ALL(Orders[Person ID], Orders[Purchase time], Orders[Order ID]),
+			    ORDERBY(Orders[Purchase time], ASC, Orders[Order ID], ASC),
+			    PARTITIONBY(Orders[Person ID])
+			)
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+
+	/// "First order" of this person in the data, or "Repeat order"
+	column 'Order type' = IF(Orders[Order number of customer] = 1, "First order", "Repeat order")
+		dataType: string
+		summarizeBy: none
+
+	partition Orders = m
+		mode: import
+		source =
+				let
+				    // order_measures holds the definitions of the KPIs: nothing is derived again here.
+				    Measures = Table.SelectColumns(
+				        #"Warehouse table"("order_measures"),
+				        {
+				            "order_key", "purchase_date", "order_status", "delivery_days",
+				            "delivery_vs_estimate_days", "days_late", "delivery_result_order", "delivery_result",
+				            "approval_seconds", "handling_seconds", "transit_seconds",
+				            "item_value", "freight_value", "reviews", "review_score_total"
+				        }
+				    ),
+				    Facts = Table.RenameColumns(
+				        Table.SelectColumns(
+				            #"Warehouse table"("fact_orders"),
+				            {
+				                "order_key", "order_id", "customer_key", "purchase_ts",
+				                "estimated_delivery_date", "is_delivered", "is_late"
+				            }
+				        ),
+				        {{"order_key", "fact_order_key"}, {"customer_key", "fact_customer_key"}}
+				    ),
+				    Customers = Table.SelectColumns(
+				        #"Warehouse table"("dim_customer"),
+				        {"customer_key", "customer_unique_id"}
+				    ),
+				    WithFacts = Table.ExpandTableColumn(
+				        Table.NestedJoin(Measures, {"order_key"}, Facts, {"fact_order_key"}, "facts", JoinKind.Inner),
+				        "facts",
+				        {
+				            "order_id", "fact_customer_key", "purchase_ts",
+				            "estimated_delivery_date", "is_delivered", "is_late"
+				        }
+				    ),
+				    WithPerson = Table.ExpandTableColumn(
+				        Table.NestedJoin(
+				            WithFacts, {"fact_customer_key"}, Customers, {"customer_key"}, "customer", JoinKind.Inner
+				        ),
+				        "customer",
+				        {"customer_unique_id"}
+				    ),
+				    // A join that loses or doubles rows changes the count. If it did both, an order key would
+				    // be there twice, and the relationships on Order key would refuse it.
+				    RowCounts = {Table.RowCount(Measures), Table.RowCount(Facts), Table.RowCount(WithPerson)},
+				    Checked =
+				        if List.Count(List.Distinct(RowCounts)) = 1 then
+				            WithPerson
+				        else
+				            error Error.Record(
+				                "Orders do not match",
+				                "order_measures, fact_orders and their join must have the same number of rows. "
+				                    & "Build the warehouse again, then refresh.",
+				                RowCounts
+				            ),
+				    Typed = Table.TransformColumnTypes(
+				        Checked,
+				        {
+				            {"order_key", Int64.Type},
+				            {"fact_customer_key", Int64.Type},
+				            {"customer_unique_id", type text},
+				            {"purchase_date", type date},
+				            {"purchase_ts", type datetime},
+				            {"estimated_delivery_date", type date},
+				            {"order_id", type text},
+				            {"order_status", type text},
+				            {"delivery_result", type text},
+				            {"delivery_result_order", Int64.Type},
+				            {"is_delivered", Int64.Type},
+				            {"is_late", Int64.Type},
+				            {"delivery_days", Currency.Type},
+				            {"delivery_vs_estimate_days", Int64.Type},
+				            {"days_late", Int64.Type},
+				            {"approval_seconds", Int64.Type},
+				            {"handling_seconds", Int64.Type},
+				            {"transit_seconds", Int64.Type},
+				            {"item_value", Currency.Type},
+				            {"freight_value", Currency.Type},
+				            {"reviews", Int64.Type},
+				            {"review_score_total", Int64.Type}
+				        }
+				    ),
+				    Promised = Table.AddColumn(
+				        Typed,
+				        "Promised days",
+				        each Duration.Days([estimated_delivery_date] - [purchase_date]),
+				        Int64.Type
+				    ),
+				    Reduced = Table.RemoveColumns(Promised, {"estimated_delivery_date"}),
+				    Renamed = Table.RenameColumns(
+				        Reduced,
+				        {
+				            {"order_key", "Order key"},
+				            {"fact_customer_key", "Customer key"},
+				            {"customer_unique_id", "Person ID"},
+				            {"purchase_date", "Purchase date"},
+				            {"purchase_ts", "Purchase time"},
+				            {"order_id", "Order ID"},
+				            {"order_status", "Order status"},
+				            {"delivery_result", "Delivery result"},
+				            {"delivery_result_order", "Delivery result order"},
+				            {"is_delivered", "Is delivered"},
+				            {"is_late", "Is late"},
+				            {"delivery_days", "Delivery days"},
+				            {"delivery_vs_estimate_days", "Days vs promise"},
+				            {"days_late", "Days late"},
+				            {"approval_seconds", "Approval seconds"},
+				            {"handling_seconds", "Handling seconds"},
+				            {"transit_seconds", "Transit seconds"},
+				            {"item_value", "Order item value"},
+				            {"freight_value", "Order freight"},
+				            {"reviews", "Review count"},
+				            {"review_score_total", "Review score total"}
+				        }
+				    )
+				in
+				    Renamed
