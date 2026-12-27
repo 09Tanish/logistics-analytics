@@ -19,8 +19,8 @@ Blocked:
 * **data in the Power BI project**: rows written into a query or a calculated table
   of the model, and pictures, PDFs and exported tables anywhere in ``powerbi/``.
   Values picked in a filter or typed into a text box are not recognised;
-* **real-data reports**: profiling, data-quality, KPI and EDA reports, and the data
-  file of the dashboard, anywhere except
+* **real-data reports**: profiling, data-quality, KPI, EDA and management reports, and the
+  data file of the dashboard, anywhere except
   ``docs/reports/*_synthetic.{md,json}``, and charts of ``olist-eda`` anywhere except
   ``docs/reports/eda_charts_synthetic``, and there only when the content is
   labelled SYNTHETIC;
@@ -87,6 +87,7 @@ REPORT_TITLES = (
     b"# KPI report",
     b"# EDA report",
     b"# EDA insights",
+    b"# Management insights",
 )
 # olist-eda writes this mark and the label of the data into every chart file.
 CHART_DIR = "docs/reports/eda_charts_synthetic"

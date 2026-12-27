@@ -1,5 +1,7 @@
 # Management insights (SYNTHETIC example)
 
+**Dataset:** SYNTHETIC sample data (not real Olist data)
+
 > ⚠️ This report describes the **SYNTHETIC** sample. Its numbers are random and have **no
 > business meaning**: they say nothing about Olist, and no decision may rest on them. The
 > report shows managers the format, and how facts are kept apart from guesses.
@@ -142,8 +144,8 @@ You do this on your own computer:
    The label must say "Original Olist data". Run `olist-eda` for the medians, the tests and
    the share of the top categories.
 2. Copy this file to `reports/management_insights_original.md`. Git ignores that folder.
-   Delete all figures and conclusions, and replace the SYNTHETIC warning by the source,
-   the licence (CC BY-NC-SA 4.0) and the date of the refresh.
+   Delete all figures and conclusions, and replace the dataset line and the warning by the
+   source, the licence (CC BY-NC-SA 4.0) and the date of the refresh.
 3. Reset all filters. Take each figure from its page, with its group size, measure and
    any filter you set. Name the lowest or highest only among groups that are large enough.
 4. Write a hypothesis for each figure you want to explain, with a test and what would

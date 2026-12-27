@@ -180,7 +180,7 @@ def test_synthetic_reports_only_in_docs_reports() -> None:
             assert check_file(f"docs/reports/{file.name}", file.read_bytes()) == [], file.name
 
 
-@pytest.mark.parametrize("title", ["# EDA report", "# EDA insights"])
+@pytest.mark.parametrize("title", ["# EDA report", "# EDA insights", "# Management insights"])
 def test_eda_reports_follow_the_same_rule(title: str) -> None:
     real, synthetic = (f"{title}\n\n**Dataset:** {x}\n".encode() for x in (REAL, SYN))
     committed = "docs/reports/eda_report_synthetic.md"
