@@ -44,7 +44,8 @@ project does not own.
    everywhere except the synthetic sample folder, and also blocks `*.zip`.
    The pipeline refuses to load them into a database on another computer.
 2. **Power BI `.pbix` files are not committed.** In Import mode they embed
-   the full dataset. Commit a data-free template (`.pbit`) instead.
+   the full dataset. The report is a Power BI project instead: text files
+   without data (see [`POWERBI.md`](POWERBI.md)).
 3. **The synthetic sample** in `data/sample/` is randomly generated, labelled
    as synthetic and never used to report insights (see
    [`data/sample/README.md`](../data/sample/README.md)).
