@@ -20,8 +20,8 @@ views. "new" marks a measure that the views do not have.
 
 | Measure | Meaning | SQL column | Format |
 |---|---|---|---|
-| Item value | Sum of the item prices in Brazilian reais, without freight and including canceled orders. | `item_value` | `#,0.00` |
-| Freight | Sum of the freight charged, in Brazilian reais. | `freight_value` | `#,0.00` |
+| Item value | Sum of the item prices in Brazilian reais, without freight and including canceled orders. | `item_value` | `#,0` |
+| Freight | Sum of the freight charged, in Brazilian reais. | `freight_value` | `#,0` |
 | Freight % | Freight as a share of the item value. | `freight_pct` | `0.0%` |
 | Items | Number of items. | `items` | `#,0` |
 | Average order value | Item value per order with items, in Brazilian reais and without freight. | new (as in `docs/EDA.md`) | `#,0.00` |
@@ -32,7 +32,7 @@ views. "new" marks a measure that the views do not have.
 
 | Measure | Meaning | SQL column | Format |
 |---|---|---|---|
-| Item value previous year | Item value of the same dates one year earlier, up to the last order date and only if the data covers that whole earlier period. | new | `#,0.00` |
+| Item value previous year | Item value of the same dates one year earlier, up to the last order date and only if the data covers that whole earlier period. | new | `#,0` |
 | Item value vs previous year % | Change of the item value against the same dates one year earlier. | new | `+0.0%;-0.0%;0.0%` |
 | Orders previous year | Orders of the same dates one year earlier, up to the last order date and only if the data covers that whole earlier period. | new | `#,0` |
 | Orders vs previous year % | Change of the number of orders against the same dates one year earlier. | new | `+0.0%;-0.0%;0.0%` |
@@ -80,7 +80,7 @@ views. "new" marks a measure that the views do not have.
 | Measure | Meaning | SQL column | Format |
 |---|---|---|---|
 | Payments | Number of payment records; an order can have several. | `payments` | `#,0` |
-| Payment value | Sum of the payments in Brazilian reais. | `payment_value` | `#,0.00` |
+| Payment value | Sum of the payments in Brazilian reais. | `payment_value` | `#,0` |
 | Payment value % | Payment value as a share of all payment types within the other filters. | `payment_value_pct` | `0.0%` |
 | Average installments | Average number of installments per payment record. | `avg_installments` | `#,0.00` |
 
@@ -157,7 +157,8 @@ Late % = DIVIDE([Late orders] + 0, [Delivered orders])
 
 ## Rounding
 
-The measures are not rounded; only the format shortens them. The views round once, half
+The measures are not rounded; only the format shortens them. Totals of money are shown
+in whole reais, averages with cents. The views round once, half
 up: percentages to one decimal, averages to two, weights to whole grams. Percentages are
 fractions here and 0 to 100 in SQL, so multiply by 100 first. Compare after rounding. A value
 exactly between two steps can round differently, because Power BI divides in binary numbers.

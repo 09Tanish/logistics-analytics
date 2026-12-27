@@ -60,7 +60,7 @@ table KPIs
 				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
 				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
 			)
-		formatString: #,0.00
+		formatString: #,0
 		displayFolder: Sales
 
 	/// Sum of the freight charged, in Brazilian reais.
@@ -70,7 +70,7 @@ table KPIs
 				CROSSFILTER(Payments[Order key], Orders[Order key], BOTH),
 				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
 			)
-		formatString: #,0.00
+		formatString: #,0
 		displayFolder: Sales
 
 	/// Freight as a share of the item value.
@@ -123,7 +123,7 @@ table KPIs
 					NOT ISBLANK(FirstEarlierDay) && FirstEarlierDay >= FirstDataDay,
 					CALCULATE([Item value], REMOVEFILTERS('Date'), TREATAS(EarlierDays, 'Date'[Date]))
 				)
-		formatString: #,0.00
+		formatString: #,0
 		displayFolder: Trend
 
 	/// Change of the item value against the same dates one year earlier.
@@ -381,7 +381,7 @@ table KPIs
 				CROSSFILTER(Items[Order key], Orders[Order key], BOTH),
 				CROSSFILTER(Reviews[Order key], Orders[Order key], BOTH)
 			)
-		formatString: #,0.00
+		formatString: #,0
 		displayFolder: Payments
 
 	/// Payment value as a share of all payment types within the other filters.

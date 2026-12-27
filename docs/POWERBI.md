@@ -65,7 +65,7 @@ So the two are compared, on the synthetic sample only:
 | Check | What it does |
 |---|---|
 | `tests/test_powerbi.py`, in the ordinary CI | Checks the project files without Power BI |
-| `.github/workflows/powerbi.yml` | Opens the project in the real Power BI Desktop. Compares every measure with an independent recalculation, for many filters, and with the SQL KPI views where they have the same KPI. Takes a picture of each page |
+| `.github/workflows/powerbi.yml` | Opens the project in the real Power BI Desktop. Compares every measure with an independent recalculation, for many filters, and with the SQL KPI views where they have the same KPI. Clicks through filters, page buttons and a bar like a user and checks the cards. Takes a picture of each page |
 
 The workflow runs on a free Windows computer of GitHub. It installs Power BI Desktop there
 under Microsoft's licence terms, and needs no Microsoft account. There is no MySQL on
@@ -76,8 +76,9 @@ All other queries, the model, the measures and the pages are those of the projec
 
 - the MySQL connector: installation, sign-in with a password, refresh from a database;
 - your computer, with its version and language of Power BI Desktop;
-- the original data, and the speed with it. The sample has 400 orders, the original
-  about 100,000.
+- the original data. The speed was tried once with the sample copied to 100,000 orders,
+  about the size of the original: every query was answered, and the slowest one, all
+  measures for each of 3,000 sellers, took 19 seconds. The pages ask for much less.
 
 After the first refresh with your data, compare the executive page without filters with
 `SELECT * FROM kpi_overview` in the same warehouse. Percentages there are rounded to one
