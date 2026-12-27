@@ -13,6 +13,6 @@
 
 The reports contain no timestamps, so they are reproducible. The test suite
 regenerates them and checks that they match these files byte for byte (the DQ,
-KPI and EDA report checks need MySQL; charts may differ in a few pixels). Reports
-from the original dataset go to the git-ignored `reports/` folder and are never
-committed.
+KPI and EDA report checks need MySQL; charts may differ in a few pixels, and the
+memory of the tables with the version of Python). Reports from the original dataset
+go to the git-ignored `reports/` folder and are never committed.

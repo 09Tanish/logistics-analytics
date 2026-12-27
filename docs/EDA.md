@@ -123,7 +123,8 @@ With 100,000 orders almost every difference has a small p-value, so the second r
 - `tests/integration/test_eda_mysql.py` compares the loaded rows with the CSV files, and
   checks that the database does not change.
 - CI runs `olist-eda` on MySQL 8.0, MySQL 8.4, TiDB 7.5 and TiDB 8.5. Both Markdown files must
-  equal the committed ones on all four.
+  equal the committed ones on all four. Only the memory of the tables may differ, because
+  it depends on the version of Python.
 - The repository guard blocks reports and charts that are not labelled synthetic. It
   recognises a chart by the mark in the file, so **never commit a screenshot of a chart of
   original data**.

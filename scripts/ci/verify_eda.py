@@ -4,7 +4,8 @@
     python scripts/ci/verify_eda.py DIR [--label "TiDB 8.5"]    compare
     python scripts/ci/verify_eda.py DIR --write                 update the reports
 
-Both Markdown files must be identical on every engine. Pictures can differ in a few
+Both Markdown files must be identical on every engine, except for the memory of the
+tables, which depends on the version of Python. Pictures can differ in a few
 pixels between versions of Matplotlib, so for them it checks that every chart exists, is
 linked, is not empty and carries the label of its data.
 """
@@ -25,6 +26,13 @@ CHARTS = "eda_charts_synthetic"
 LABEL = b"Olist EDA chart. Dataset: SYNTHETIC"
 MIN_BYTES = 5_000  # an empty picture of this size is smaller
 
+# | `fact_orders` | rows | columns | memory in MB | repeated rows |
+MEMORY = re.compile(r"^(\| `(?:dim|fact)_\w+` \| [\d,]+ \| \d+ \| )[\d,.]+( \| [\d,]+ \|)$", re.M)
+
+
+def _read(path: Path) -> str:
+    return MEMORY.sub(r"\1(memory)\2", path.read_text(encoding="utf-8"))
+
 
 def text_problems(folder: Path, committed: Path = REPORTS) -> list[str]:
     """Differences between the new and the committed Markdown files."""
@@ -33,7 +41,7 @@ def text_problems(folder: Path, committed: Path = REPORTS) -> list[str]:
         if not (folder / name).is_file():
             problems.append(f"{name} is missing")
             continue
-        old, new = ((x / name).read_text(encoding="utf-8") for x in (committed, folder))
+        old, new = (_read(x / name) for x in (committed, folder))
         if new != old:
             diff = difflib.unified_diff(
                 old.splitlines(), new.splitlines(), "committed", "new", lineterm="", n=0

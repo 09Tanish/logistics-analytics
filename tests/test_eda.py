@@ -501,6 +501,21 @@ def test_verification_notices_changes(output: Path, tmp_path: Path) -> None:
     assert "differs from the committed file" in verify_eda.text_problems(tmp_path, output)[0]
 
 
+def test_only_the_memory_of_the_tables_may_differ(tmp_path: Path) -> None:
+    """It depends on the version of Python. The numbers beside it do not."""
+    for name in verify_eda.TEXTS:
+        (tmp_path / name).write_bytes((verify_eda.REPORTS / name).read_bytes())
+    path = tmp_path / verify_eda.TEXTS[0]
+    report = path.read_text("utf-8")
+    row = next(line for line in report.splitlines() if line.startswith("| `fact_orders` |"))
+    cells = row.split(" | ")
+    for column, is_problem in ((1, True), (2, True), (3, False), (4, True)):
+        changed = [*cells]
+        changed[column] = "7 |" if column == 4 else "7.77" if column == 3 else "7"
+        path.write_text(report.replace(row, " | ".join(changed)), encoding="utf-8", newline="\n")
+        assert bool(verify_eda.text_problems(tmp_path)) == is_problem, column
+
+
 def test_numbers_as_text() -> None:
     assert number(1234.5, 1) == "1,234.5"
     assert number(-0.001, 2) == "0.00"
