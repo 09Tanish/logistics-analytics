@@ -1,0 +1,43 @@
+/// One row per review of an order. An order can have several.
+table Reviews
+
+	/// Order of the review
+	column 'Order key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Order key
+
+	/// Review score, from 1 (worst) to 5 (best)
+	column Score
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Score
+
+	partition Reviews = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("fact_reviews"),
+				    Selected = Table.SelectColumns(
+				        Source,
+				        {"order_key", "review_score"}
+				    ),
+				    Typed = Table.TransformColumnTypes(
+				        Selected,
+				        {
+				            {"order_key", Int64.Type},
+				            {"review_score", Int64.Type}
+				        }
+				    ),
+				    Renamed = Table.RenameColumns(
+				        Typed,
+				        {
+				            {"order_key", "Order key"},
+				            {"review_score", "Score"}
+				        }
+				    )
+				in
+				    Renamed

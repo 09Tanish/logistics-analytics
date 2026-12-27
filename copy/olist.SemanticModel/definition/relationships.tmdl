@@ -1,0 +1,27 @@
+relationship 'Orders to Date'
+	fromColumn: Orders.'Purchase date'
+	toColumn: Date.Date
+
+relationship 'Orders to Customer'
+	fromColumn: Orders.'Customer key'
+	toColumn: Customer.'Customer key'
+
+relationship 'Items to Orders'
+	fromColumn: Items.'Order key'
+	toColumn: Orders.'Order key'
+
+relationship 'Payments to Orders'
+	fromColumn: Payments.'Order key'
+	toColumn: Orders.'Order key'
+
+relationship 'Reviews to Orders'
+	fromColumn: Reviews.'Order key'
+	toColumn: Orders.'Order key'
+
+relationship 'Items to Seller'
+	fromColumn: Items.'Seller key'
+	toColumn: Seller.'Seller key'
+
+relationship 'Items to Product'
+	fromColumn: Items.'Product key'
+	toColumn: Product.'Product key'

@@ -1,11 +1,11 @@
-# Temporary: can a free Windows runner run the DAX engine of Power BI Desktop?
+# Temporary: render the project. Deleted when the real workflow runs.
 name: Probe
 on: { push: { branches: ["probe/**"] } }
 permissions: { contents: read }
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
@@ -14,7 +14,12 @@ jobs:
         run: winget install --id Microsoft.PowerBI --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-String -NotMatch "█|▒"
       - name: Open the project
         shell: pwsh
-        run: ./run.ps1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        run: ./scripts/ci/powerbi/desktop.ps1 -Project copy/olist.pbip -Queries queries.json -Output results -PrintImages
+      - name: Results
         if: always()
-        with: { name: shots, path: shots }
+        shell: python
+        run: |
+          import base64, gzip, pathlib
+          for f in [*pathlib.Path("results").glob("results-*.json"), *pathlib.Path("results").glob("*.txt")]:
+              b = base64.b64encode(gzip.compress(f.read_bytes())).decode()
+              for i in range(0, len(b), 4000): print("RES", f.name, b[i:i+4000])

@@ -1,0 +1,83 @@
+/// One row per item of an order.
+table Items
+
+	/// Order of the item
+	column 'Order key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Order key
+
+	/// Position of the item in its order, from 1
+	column 'Item number'
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Item number
+
+	/// Product of the item
+	column 'Product key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Product key
+
+	/// Seller of the item
+	column 'Seller key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Seller key
+
+	/// Price of the item in Brazilian reais, without freight
+	column Price
+		dataType: decimal
+		isHidden
+		formatString: #,0.00
+		summarizeBy: none
+		sourceColumn: Price
+
+	/// Freight charged for the item in Brazilian reais
+	column Freight
+		dataType: decimal
+		isHidden
+		formatString: #,0.00
+		summarizeBy: none
+		sourceColumn: Freight
+
+	partition Items = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("fact_order_items"),
+				    Selected = Table.SelectColumns(
+				        Source,
+				        {"order_key", "order_item_id", "product_key", "seller_key", "price", "freight_value"}
+				    ),
+				    Typed = Table.TransformColumnTypes(
+				        Selected,
+				        {
+				            {"order_key", Int64.Type},
+				            {"order_item_id", Int64.Type},
+				            {"product_key", Int64.Type},
+				            {"seller_key", Int64.Type},
+				            {"price", Currency.Type},
+				            {"freight_value", Currency.Type}
+				        }
+				    ),
+				    Renamed = Table.RenameColumns(
+				        Typed,
+				        {
+				            {"order_key", "Order key"},
+				            {"order_item_id", "Item number"},
+				            {"product_key", "Product key"},
+				            {"seller_key", "Seller key"},
+				            {"price", "Price"},
+				            {"freight_value", "Freight"}
+				        }
+				    )
+				in
+				    Renamed

@@ -1,7 +1,0 @@
-relationship r1
-	fromColumn: Orders.'Purchase date'
-	toColumn: Date.Date
-
-relationship r2
-	fromColumn: Orders.'Customer state'
-	toColumn: Customer.'Customer state'

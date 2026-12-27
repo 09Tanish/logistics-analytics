@@ -1,0 +1,59 @@
+/// One row per seller.
+table Seller
+
+	/// Key of the warehouse, valid for one build only
+	column 'Seller key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Seller key
+
+	/// Anonymous seller ID from the source
+	column 'Seller ID'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Seller ID
+
+	/// City of the seller, as in the source. Cities in two states can share a name.
+	column 'Seller city'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Seller city
+
+	/// Two-letter state of the seller, or "unknown"
+	column 'Seller state'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Seller state
+
+	partition Seller = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("dim_seller"),
+				    Selected = Table.SelectColumns(
+				        Source,
+				        {"seller_key", "seller_id", "city", "state"}
+				    ),
+				    Typed = Table.TransformColumnTypes(
+				        Selected,
+				        {
+				            {"seller_key", Int64.Type},
+				            {"seller_id", type text},
+				            {"city", type text},
+				            {"state", type text}
+				        }
+				    ),
+				    Known = Table.ReplaceValue(Typed, null, "unknown", Replacer.ReplaceValue, {"state"}),
+				    Renamed = Table.RenameColumns(
+				        Known,
+				        {
+				            {"seller_key", "Seller key"},
+				            {"seller_id", "Seller ID"},
+				            {"city", "Seller city"},
+				            {"state", "Seller state"}
+				        }
+				    )
+				in
+				    Renamed
