@@ -1,0 +1,94 @@
+[
+ {
+  "title": "choose Customer[Customer state] BA",
+  "kind": "slicer",
+  "visual": "Filter: Customer state",
+  "name": "BA",
+  "expect": [
+   "Page 1 of 5",
+   "Item value, 32,143.72 card",
+   "Orders, 35 card",
+   "Average order value, 918.39 card",
+   "Delivered orders, 29 card",
+   "On-time %, 69.0% card",
+   "Avg. review score (1-5), 3.44 card"
+  ]
+ },
+ {
+  "title": "go to Logistics, BA must stay",
+  "kind": "page",
+  "visual": "Go to another page",
+  "name": "Logistics",
+  "expect": [
+   "Page 2 of 5",
+   "Delivered orders, 29 card",
+   "On-time %, 69.0% card",
+   "Late orders, 9 card",
+   "Average days late, 4.00 card",
+   "Avg. delivery days, 17.13 card",
+   "Avg. promised days, 22.52 card",
+   "Freight %, 3.4% card"
+  ]
+ },
+ {
+  "title": "choose Seller[Seller state] CE",
+  "kind": "slicer",
+  "visual": "Filter: Seller state",
+  "name": "CE",
+  "expect": [
+   "Page 2 of 5",
+   "Delivered orders, 7 card",
+   "On-time %, 85.7% card",
+   "Late orders, 1 card",
+   "Average days late, 2.00 card",
+   "Avg. delivery days, 16.29 card",
+   "Avg. promised days, 22.86 card",
+   "Freight %, 5.0% card"
+  ]
+ },
+ {
+  "title": "go back to Executive, only BA must stay",
+  "kind": "page",
+  "visual": "Go to another page",
+  "name": "Executive",
+  "expect": [
+   "Page 1 of 5",
+   "Item value, 32,143.72 card",
+   "Orders, 35 card",
+   "Average order value, 918.39 card",
+   "Delivered orders, 29 card",
+   "On-time %, 69.0% card",
+   "Avg. review score (1-5), 3.44 card"
+  ]
+ },
+ {
+  "title": "clear BA",
+  "kind": "slicer",
+  "visual": "Filter: Customer state",
+  "name": "BA",
+  "expect": [
+   "Page 1 of 5",
+   "Item value, 354,118.22 card",
+   "Orders, 400 card",
+   "Average order value, 919.79 card",
+   "Delivered orders, 349 card",
+   "On-time %, 69.1% card",
+   "Avg. review score (1-5), 3.08 card"
+  ]
+ },
+ {
+  "title": "click the bar telephony",
+  "kind": "bar",
+  "visual": "Bar chart of the seven product categories with the highest item value in Brazilian reais.",
+  "name": "56980.58",
+  "expect": [
+   "Page 1 of 5",
+   "Item value, 56,980.58 card",
+   "Orders, 63 card",
+   "Average order value, 904.45 card",
+   "Delivered orders, 57 card",
+   "On-time %, 68.4% card",
+   "Avg. review score (1-5), 2.81 card"
+  ]
+ }
+]

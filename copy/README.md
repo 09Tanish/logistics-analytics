@@ -16,11 +16,12 @@ See also [docs/POWERBI.md](../docs/POWERBI.md) (pages, how to read them) and
 The project replaces the earlier plan to commit only a `.pbit` template: a
 template is one binary file, while changes to text files can be reviewed and tested.
 
-> **Not tested on the owner's computer.** The files were written without Power BI
-> Desktop. Everything below that happens in Power BI Desktop or in the MySQL
-> connector (installation, sign-in, refresh, messages) describes the expected
-> behaviour, from general knowledge of the product. Names of menus can differ in
-> your version.
+> **What is tested.** A GitHub computer opens this project in Power BI Desktop, loads the
+> synthetic sample and compares every measure with SQL
+> ([how](../docs/POWERBI.md#how-the-numbers-are-checked)). It has no MySQL, so the steps
+> below that need the MySQL connector (installation, sign-in, refresh, messages) are **not
+> tested**, also not on the owner's computer. They come from general knowledge of the
+> product, and names of menus can differ in your version.
 
 ## Set up (Windows, once)
 

@@ -14,7 +14,7 @@ jobs:
         run: winget install --id Microsoft.PowerBI --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-String -NotMatch "█|▒"
       - name: Open the project
         shell: pwsh
-        run: ./scripts/ci/powerbi/desktop.ps1 -Project copy/olist.pbip -Queries queries.json -Output results -PrintImages
+        run: ./scripts/ci/powerbi/desktop.ps1 -Project copy/olist.pbip -Queries queries.json -Steps steps.json -Output results -PrintImages
       - name: Results
         if: always()
         shell: python
