@@ -1,0 +1,23 @@
+table Orders
+
+	measure Value = SUM(Orders[value])
+		formatString: #,0.00
+
+	column state
+		dataType: string
+		summarizeBy: none
+		sourceColumn: state
+
+	column value
+		dataType: decimal
+		summarizeBy: none
+		sourceColumn: value
+
+	partition Orders = m
+		mode: import
+		source =
+				let
+				    Source = #"Warehouse table"("fact_orders"),
+				    Typed = Table.TransformColumnTypes(Source, {{"value", Currency.Type}})
+				in
+				    Typed
