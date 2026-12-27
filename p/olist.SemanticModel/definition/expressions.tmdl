@@ -1,1 +1,0 @@
-expression 'Warehouse table' = (name as text) as table => #table(type table [state = text, value = number], {{"SP", 10.25}, {"RJ", 5}, {"SP", 1}})

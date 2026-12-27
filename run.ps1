@@ -44,7 +44,7 @@ if ($db) {
   $m.RequestRefresh([Microsoft.AnalysisServices.Tabular.RefreshType]::Full)
   try { $m.SaveChanges() | Out-Null; "refreshed" } catch { "refresh: $_" }
   $c = New-Object Microsoft.AnalysisServices.AdomdClient.AdomdConnection "Data Source=localhost:$port;Catalog=$($db.Name)"
-  $c.Open(); $q = $c.CreateCommand(); $q.CommandText = "EVALUATE SUMMARIZECOLUMNS(Orders[state], ""v"", [Value])"
+  $c.Open(); $q = $c.CreateCommand(); $q.CommandText = "EVALUATE SUMMARIZECOLUMNS(Customer[Customer state], ""v"", [Orders])"
   $r = $q.ExecuteReader(); while ($r.Read()) { "ROW $($r[0]) $($r[1])" }; $r.Close()
 }
 Start-Sleep 20; Shot "after"

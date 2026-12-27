@@ -8,6 +8,7 @@ model Model
 
 	annotation __PBI_TimeIntelligenceEnabled = 0
 
+ref table Date
+ref table Customer
 ref table Orders
-
-ref expression 'Warehouse table'
+ref table KPIs
