@@ -16,9 +16,10 @@ Blocked:
   first line is the header of a source file, unless it is the committed
   synthetic sample in ``data/sample`` with its exact SHA-256 fingerprint;
   archives, Power BI ``.pbix``, database files and SQL dumps;
-* **real-data reports**: profiling, data-quality and KPI reports, and the data
+* **real-data reports**: profiling, data-quality, KPI and EDA reports, and the data
   file of the dashboard, anywhere except
-  ``docs/reports/*_synthetic.{md,json}``, and there only when the content is
+  ``docs/reports/*_synthetic.{md,json}``, and charts of ``olist-eda`` anywhere except
+  ``docs/reports/eda_charts_synthetic``, and there only when the content is
   labelled SYNTHETIC;
 * **credentials**: ``.env`` files (except ``.env.example``), key files,
   private keys, non-placeholder ``OLIST_DB_*PASSWORD=`` or ``IDENTIFIED BY``
@@ -76,7 +77,17 @@ ARTEFACT_DIRS = frozenset(
     }
 )  # fmt: skip
 LOCAL_DATA_DIRS = ("data/raw/", "data/processed/", "data/exports/", "logs/", "reports/")
-REPORT_TITLES = (b"# Data quality report", b"# Dataset profiling report", b"# KPI report")
+REPORT_TITLES = (
+    b"# Data quality report",
+    b"# Dataset profiling report",
+    b"# KPI report",
+    b"# EDA report",
+    b"# EDA insights",
+)
+# olist-eda writes this mark and the label of the data into every chart file.
+CHART_DIR = "docs/reports/eda_charts_synthetic"
+CHART_MARK = b"Olist EDA chart. Dataset: "
+CHART_EXTENSIONS = (".png", ".html")
 REPORT_NAME_RE = re.compile(
     r"(profil|data_quality|dq|kpi)[\w.-]*report|report[\w.-]*(profil|quality|kpi)"
 )
@@ -206,6 +217,19 @@ def _check_report(path: PurePosixPath, content: bytes) -> Iterator[Finding]:
         yield Finding(p, "report", "report in docs/reports is not labelled SYNTHETIC")
 
 
+def _check_chart(path: PurePosixPath, content: bytes) -> Iterator[Finding]:
+    """Charts of real data stay local, like reports. Pictures cannot be read, their mark can."""
+    p = str(path)
+    if path.suffix.lower() not in CHART_EXTENSIONS:
+        return
+    in_place = str(path.parent) == CHART_DIR
+    _, mark, label = content.partition(CHART_MARK)
+    if (mark or path.name.startswith("eda_")) and not in_place:
+        yield Finding(p, "report", f"chart of olist-eda outside {CHART_DIR}")
+    elif in_place and not label.startswith(SYNTHETIC_LABEL.encode()):
+        yield Finding(p, "report", f"chart in {CHART_DIR} is not labelled SYNTHETIC")
+
+
 def _check_credentials(
     path: PurePosixPath, content: bytes, local_secrets: Sequence[bytes]
 ) -> Iterator[Finding]:
@@ -253,6 +277,7 @@ def check_file(path: str, content: bytes, local_secrets: Sequence[bytes] = ()) -
     findings += _check_artefact(posix)
     findings += _check_data(posix, content)
     findings += _check_report(posix, content)
+    findings += _check_chart(posix, content)
     findings += _check_credentials(posix, content, local_secrets)
     return findings
 

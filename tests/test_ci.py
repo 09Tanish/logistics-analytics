@@ -146,11 +146,13 @@ def test_workflow_publishes_nothing_and_keeps_the_checked_page_as_a_download() -
     build = names.index("Build the dashboard with the read-only account")
     assert names[build + 1 :] == [
         "Verify the dashboard in Chrome",
+        "Explore the sample with the read-only account",
+        "Verify that the analysis equals the committed reports",
         "Integration tests",
         "Keep the page as a download",
     ]
     assert "$RUNNER_TEMP/site" in steps[build]
-    keep = steps[build + 3].splitlines()
+    keep = steps[build + 5].splitlines()
     assert "        if: matrix.engine == 'MySQL 8.4'" in keep
     assert "          path: ${{ runner.temp }}/site/index.html" in keep
     assert "          if-no-files-found: error" in keep
@@ -264,6 +266,9 @@ def test_requirements_files_mirror_pyproject() -> None:
     assert _as_set(_requirements("requirements.txt")) == _as_set(runtime)
     assert _as_set(_requirements("requirements-dev.txt")) == _as_set(dev)
     assert _as_set(_requirements("requirements.in")) == _as_set(build)
+    extra = [Requirement(r) for r in project["project"]["optional-dependencies"]["analysis"]]
+    needed = [r for r in extra if r.name != "jupyterlab"]  # olist-eda runs without notebooks
+    assert _as_set(_requirements("requirements-analysis.txt")) == _as_set(needed)
 
 
 @pytest.mark.parametrize("python", ["3.11", "3.12", "3.13"])
@@ -280,7 +285,12 @@ def test_lockfile_satisfies_every_requirement(python: str, platform: str) -> Non
             name = canonicalize_name(requirement.name)
             assert name not in locked, f"{name} is pinned twice for {python} on {platform}"
             locked[name] = next(iter(requirement.specifier)).version
-    for source in ("requirements.txt", "requirements-dev.txt", "requirements.in"):
+    for source in (
+        "requirements.txt",
+        "requirements-dev.txt",
+        "requirements-analysis.txt",
+        "requirements.in",
+    ):
         for needed in _requirements(source):
             version = locked.get(canonicalize_name(needed.name))
             assert version is not None, f"{needed.name}: run the command in requirements.in"
