@@ -14,6 +14,10 @@
 *.css   text eol=lf
 *.js    text eol=lf
 *.sh    text eol=lf
+*.tmdl  text eol=lf
+*.pbip  text eol=lf
+*.pbir  text eol=lf
+*.pbism text eol=lf
 
 # PowerShell scripts use CRLF on Windows.
 *.ps1   text eol=crlf
