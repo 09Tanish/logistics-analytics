@@ -1,0 +1,51 @@
+# Temporary: can a free Windows runner run the DAX engine of Power BI Desktop?
+name: Probe
+on: { push: { branches: ["probe/**"] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Install Power BI Desktop
+        shell: pwsh
+        run: |
+          $t = Get-Date
+          winget --version
+          winget show --id Microsoft.PowerBI --accept-source-agreements
+          winget install --id Microsoft.PowerBI --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          "exit $LASTEXITCODE after $((Get-Date) - $t)"
+          if (-not (Test-Path "C:\Program Files\Microsoft Power BI Desktop")) { choco install powerbi -y --no-progress; "choco $LASTEXITCODE" }
+          Get-ChildItem "C:\Program Files\Microsoft Power BI Desktop\bin" -Filter "msmdsrv*" | Select Name, Length
+          Get-ChildItem "C:\Program Files\Microsoft Power BI Desktop\bin" -Filter "*Tabular*.dll" | Select Name
+          Get-ChildItem "C:\Program Files\Microsoft Power BI Desktop\bin" -Filter "*AdomdClient*.dll" | Select Name
+          (Get-Item "C:\Program Files\Microsoft Power BI Desktop\bin\PBIDesktop.exe").VersionInfo | Format-List ProductVersion
+      - name: Session
+        shell: pwsh
+        run: |
+          query user; [Environment]::UserInteractive
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      - name: Start Desktop
+        shell: pwsh
+        run: |
+          $p = Start-Process "C:\Program Files\Microsoft Power BI Desktop\bin\PBIDesktop.exe" -PassThru
+          New-Item -ItemType Directory shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($i in 1..6) {
+            Start-Sleep 20
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$PWD\shots\$i.png")
+          }
+          Get-Process | Where-Object { $_.Name -match "PBI|msmdsrv|Mashup" } | Select Name, Id, MainWindowTitle
+          Get-CimInstance Win32_Process -Filter "Name='msmdsrv.exe'" | Select -Expand CommandLine
+          Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Power BI Desktop" -Recurse -Filter "msmdsrv*" | Select FullName
+          $ini = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Power BI Desktop" -Recurse -Filter "msmdsrv.ini" | Select -First 1
+          if ($ini) { Get-Content $ini.FullName -TotalCount 80 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: shots, path: shots }

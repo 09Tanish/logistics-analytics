@@ -1,5 +1,0 @@
-# Dependencies of olist-eda (the extra "analysis" in pyproject.toml without JupyterLab).
-matplotlib>=3.8,<3.13
-plotly>=5.20,<7
-scipy>=1.13,<2
-seaborn>=0.13,<1
