@@ -1,0 +1,35 @@
+/// Host and port of the MySQL server, as "host:port". Never put a user name or password here: Power BI Desktop asks for them.
+expression 'MySQL server' = "127.0.0.1:3306" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+	annotation PBI_ResultType = Text
+
+/// olist_warehouse = original data. olist_test_warehouse = SYNTHETIC sample.
+expression 'Warehouse schema' = "olist_warehouse" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+	annotation PBI_ResultType = Text
+
+/// The only query that reads MySQL: returns one table or view of the warehouse schema. No native SQL.
+expression 'Warehouse table' =
+		(name as text) as table =>
+		    let
+		        // TINYINT(1) flags arrive as the numbers 0 and 1, as in the warehouse.
+		        Source = MySQL.Database(
+		            #"MySQL server",
+		            #"Warehouse schema",
+		            [ReturnSingleDatabase = true, CreateNavigationProperties = false, TreatTinyAsBoolean = false]
+		        ),
+		        Match = Source{[Schema = #"Warehouse schema", Item = name]}?,
+		        Result =
+		            if Match = null then
+		                error Error.Record(
+		                    "Warehouse table not found",
+		                    "The schema " & #"Warehouse schema" & " has no table or view " & name
+		                        & ", or this account may not read it. Wait until 'olist-pipeline run' has finished without errors, then refresh again."
+		                )
+		            else
+		                Match[Data]
+		    in
+		        Result
+
+	annotation PBI_ResultType = Function
+
