@@ -176,7 +176,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Sellers by state (top 8)'"
+                  "Value": "'Sellers by state (top 7)'"
                 }
               }
             }
@@ -202,7 +202,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'Bar chart of the number of sellers in the 8 seller states with the most sellers.'"
+                  "Value": "'Bar chart of the number of sellers in the 7 seller states with the most sellers.'"
                 }
               }
             }
@@ -277,7 +277,7 @@
                         }
                       }
                     ],
-                    "Top": 8
+                    "Top": 7
                   }
                 }
               },

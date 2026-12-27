@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
   "name": "routes",
   "position": {
-    "x": 882,
+    "x": 890,
     "y": 462,
     "z": 1200,
     "height": 246,
-    "width": 382,
+    "width": 374,
     "tabOrder": 1200
   },
   "visual": {
@@ -88,7 +88,7 @@
               },
               "queryRef": "KPIs.Average delivery days",
               "nativeQueryRef": "Average delivery days",
-              "displayName": "Delivery days"
+              "displayName": "Avg. days"
             },
             {
               "field": {

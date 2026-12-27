@@ -83,7 +83,8 @@
                 }
               },
               "queryRef": "KPIs.Average delivery days",
-              "nativeQueryRef": "Average delivery days"
+              "nativeQueryRef": "Average delivery days",
+              "displayName": "Avg. delivery days"
             },
             {
               "field": {
@@ -97,7 +98,8 @@
                 }
               },
               "queryRef": "KPIs.Average promised days",
-              "nativeQueryRef": "Average promised days"
+              "nativeQueryRef": "Average promised days",
+              "displayName": "Avg. promised days"
             },
             {
               "field": {

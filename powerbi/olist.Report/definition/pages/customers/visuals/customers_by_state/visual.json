@@ -5,7 +5,7 @@
     "x": 640,
     "y": 212,
     "z": 1000,
-    "height": 256,
+    "height": 232,
     "width": 268,
     "tabOrder": 1000
   },
@@ -190,7 +190,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Customers by state (top 10)'"
+                  "Value": "'Customers by state (top 7)'"
                 }
               }
             }
@@ -216,7 +216,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'Bars with the number of customers in the ten states with the most customers.'"
+                  "Value": "'Bars with the number of customers in the seven states with the most customers.'"
                 }
               }
             }
@@ -291,7 +291,7 @@
                         }
                       }
                     ],
-                    "Top": 10
+                    "Top": 7
                   }
                 }
               },
