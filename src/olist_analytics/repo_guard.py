@@ -15,18 +15,22 @@ Blocked:
 * **original Olist data**: any file named like a source file, or any file whose
   first line is the header of a source file, unless it is the committed
   synthetic sample in ``data/sample`` with its exact SHA-256 fingerprint;
-  archives, Power BI ``.pbix``, database files and SQL dumps;
-* **real-data reports**: profiling, data-quality, KPI and EDA reports, and the data
-  file of the dashboard, anywhere except
+  archives, Power BI ``.pbix`` and ``.abf`` files, database files and SQL dumps;
+* **data in the Power BI project**: rows written into a query or a calculated table
+  of the model, and pictures, PDFs and exported tables anywhere in ``powerbi/``.
+  Values picked in a filter or typed into a text box are not recognised;
+* **real-data reports**: profiling, data-quality, KPI, EDA and management reports, and the
+  data file of the dashboard, anywhere except
   ``docs/reports/*_synthetic.{md,json}``, and charts of ``olist-eda`` anywhere except
   ``docs/reports/eda_charts_synthetic``, and there only when the content is
   labelled SYNTHETIC;
 * **credentials**: ``.env`` files (except ``.env.example``), key files,
   private keys, non-placeholder ``OLIST_DB_*PASSWORD=`` or ``IDENTIFIED BY``
-  values, passwords in database URLs, and the actual password values of the
-  local ``.env``;
+  values, passwords in database URLs or in Power BI queries, and the actual
+  password values of the local ``.env``;
 * **local artefacts**: virtual environments, caches, coverage files, logs, the
-  built dashboard (``site/``), ``reports/`` and the local data folders;
+  built dashboard (``site/``), Power BI's ``.pbi/`` folders (settings and the imported
+  data), ``reports/`` and the local data folders;
 * files larger than 5 MB.
 
 Findings never print a secret value. Exit code 0: clean, 1: blocked,
@@ -64,7 +68,7 @@ SOURCE_HEADERS = frozenset(",".join(t.column_names) for t in ALL_TABLES)
 
 DATA_EXTENSIONS = (
     ".zip", ".7z", ".rar", ".gz", ".tgz", ".bz2", ".xz", ".tar",
-    ".pbix", ".parquet", ".feather", ".arrow", ".sqlite", ".sqlite3", ".db",
+    ".pbix", ".abf", ".parquet", ".feather", ".arrow", ".sqlite", ".sqlite3", ".db",
     ".ibd", ".frm", ".myd", ".myi", ".dump", ".bak", ".pkl", ".pickle", ".h5",
 )  # fmt: skip
 KEY_FILE_NAMES = frozenset({"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "my.cnf", ".my.cnf"})
@@ -73,7 +77,7 @@ ARTEFACT_DIRS = frozenset(
     {
         ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache",
         ".ruff_cache", "htmlcov", ".ipynb_checkpoints", ".eggs", "build", "dist",
-        "site",
+        "site", ".pbi",
     }
 )  # fmt: skip
 LOCAL_DATA_DIRS = ("data/raw/", "data/processed/", "data/exports/", "logs/", "reports/")
@@ -83,11 +87,18 @@ REPORT_TITLES = (
     b"# KPI report",
     b"# EDA report",
     b"# EDA insights",
+    b"# Management insights",
 )
 # olist-eda writes this mark and the label of the data into every chart file.
 CHART_DIR = "docs/reports/eda_charts_synthetic"
 CHART_MARK = b"Olist EDA chart. Dataset: "
 CHART_EXTENSIONS = (".png", ".html")
+POWERBI_DIR = "powerbi/"
+POWERBI_EXPORT_EXTENSIONS = (
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".pdf", ".pptx",
+    ".csv", ".tsv", ".xls", ".xlsx",
+)  # fmt: skip
+POWERBI_MODEL_EXTENSIONS = (".tmdl", ".bim", ".pq")
 REPORT_NAME_RE = re.compile(
     r"(profil|data_quality|dq|kpi)[\w.-]*report|report[\w.-]*(profil|quality|kpi)"
 )
@@ -99,6 +110,18 @@ _ENV_PASSWORD_RE = re.compile(
 )
 _IDENTIFIED_RE = re.compile(rb"IDENTIFIED\s+(?:WITH\s+\S+\s+)?BY\s+'([^']*)'", re.IGNORECASE)
 _URL_PASSWORD_RE = re.compile(rb"mysql(?:\+\w+)?://[^:/\s@]+:([^@\s/]+)@", re.IGNORECASE)
+
+# Rows typed into a model: "Enter data" of Power BI Desktop (compressed), DATATABLE in DAX,
+# and M tables with two or more rows. One row is allowed: it can hold a label or a setting.
+_INLINE_ROWS_RE = re.compile(
+    rb"Binary\.(?:FromText|Decompress)\b|(?i:\bDATATABLE)\s*\("
+    rb"|#table\s*\((?:[^{}()]|\{[^{}]*\})*,\s*\{\s*\{[^{}]*\}\s*,\s*\{"
+    rb"|Table\.From(?:Rows|Records)\s*\(\s*\{\s*[\[{][^\]}]{0,2000}[\]}]\s*,\s*[\[{]"
+)
+# Password = "x" in options, Pwd=x in a connection string, a password parameter with a value.
+_QUERY_PASSWORD_RE = re.compile(
+    rb"(?:password|passwd|pwd)\b['\"\]]*\s*=\s*\\?\"?([^\"\\;,\]\s]+)", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +253,20 @@ def _check_chart(path: PurePosixPath, content: bytes) -> Iterator[Finding]:
         yield Finding(p, "report", f"chart in {CHART_DIR} is not labelled SYNTHETIC")
 
 
+def _check_powerbi(path: PurePosixPath, content: bytes) -> Iterator[Finding]:
+    """A Power BI project is text, but data can still be typed or pasted into it."""
+    p, lowered = str(path), path.name.lower()
+    if p.lower().startswith(POWERBI_DIR) and lowered.endswith(POWERBI_EXPORT_EXTENSIONS):
+        yield Finding(p, "report", "picture or export in powerbi/: it may show the original data")
+    if lowered.endswith(POWERBI_MODEL_EXTENSIONS):
+        # model.bim is JSON: its line breaks and tabs are written as \n and \t.
+        if _INLINE_ROWS_RE.search(re.sub(rb"\\[nrt]", b" ", content)):
+            yield Finding(p, "data-file", "rows of data inside the Power BI model")
+        for match in _QUERY_PASSWORD_RE.finditer(content):
+            if not _is_placeholder(match.group(1)):
+                yield Finding(p, "credentials", "password in a Power BI query or parameter")
+
+
 def _check_credentials(
     path: PurePosixPath, content: bytes, local_secrets: Sequence[bytes]
 ) -> Iterator[Finding]:
@@ -278,6 +315,7 @@ def check_file(path: str, content: bytes, local_secrets: Sequence[bytes] = ()) -
     findings += _check_data(posix, content)
     findings += _check_report(posix, content)
     findings += _check_chart(posix, content)
+    findings += _check_powerbi(posix, content)
     findings += _check_credentials(posix, content, local_secrets)
     return findings
 

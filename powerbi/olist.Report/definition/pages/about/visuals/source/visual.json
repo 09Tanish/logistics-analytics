@@ -1,0 +1,126 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "source",
+  "position": {
+    "x": 16,
+    "y": 518,
+    "z": 1100,
+    "height": 150,
+    "width": 1248,
+    "tabOrder": 1100
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "The numbers come from the MySQL warehouse of this project, read with a read-only account. The label at the top is made from the name of the database schema: SYNTHETIC means generated test data without any business meaning.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Original data: Olist, Brazilian E-Commerce Public Dataset, licence CC BY-NC-SA 4.0 (not for commercial use). Do not publish or share this file, screenshots or exports of it if the label says original data.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "All definitions: docs/KPIS.md. All measures: powerbi/measures.md.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "subTitle": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'The numbers come from the MySQL warehouse of this project, read with a read-only account. The label at the top is made from the name of the database schema: SYNTHETIC means generated test data without any business meaning. Original data: Olist, Brazilian E-Commerce Public Dataset, licence CC BY-NC-SA 4.0 (not for commercial use). Do not publish or share this file, screenshots or exports of it if the label says original data. All definitions: docs/KPIS.md. All measures: powerbi/measures.md.'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

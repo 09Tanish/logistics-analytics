@@ -1,0 +1,170 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "reading",
+  "position": {
+    "x": 644,
+    "y": 238,
+    "z": 900,
+    "height": 240,
+    "width": 620,
+    "tabOrder": 900
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "The dates and the customer state in the header apply to all pages. The third filter applies to its own page only.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Click a bar or a row to filter the page by it. Click it again to undo.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "An order with several sellers, categories or payment types counts once in each of them. These rows can add up to more than the total.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Percentages with few orders behind them say little. Rankings by punctuality need at least 10 delivered orders.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Empty means: nothing to calculate from. It does not mean zero.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "The last months can still contain orders that are not delivered yet.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "The pages show what happened, not why. A difference between two groups is a question to look into, not a cause.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "subTitle": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'The dates and the customer state in the header apply to all pages. The third filter applies to its own page only. Click a bar or a row to filter the page by it. Click it again to undo. An order with several sellers, categories or payment types counts once in each of them. These rows can add up to more than the total. Percentages with few orders behind them say little. Rankings by punctuality need at least 10 delivered orders. Empty means: nothing to calculate from. It does not mean zero. The last months can still contain orders that are not delivered yet. The pages show what happened, not why. A difference between two groups is a question to look into, not a cause.'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

@@ -2,7 +2,8 @@
 
 `olist-pipeline warehouse` ends by creating ten KPI views in the warehouse
 schema (`sql/warehouse/04_kpi_views.sql`). The [dashboard](DASHBOARD.md) and
-reports read these views, so that every KPI has one definition.
+reports read these views, so that every KPI has one definition. The
+[Power BI report](POWERBI.md) repeats them as measures, which are compared with the views.
 
 [`reports/kpi_report_synthetic.md`](reports/kpi_report_synthetic.md) shows all of
 them for the **synthetic** sample. Those numbers are random test data and say
