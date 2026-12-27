@@ -1,0 +1,181 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "definitions",
+  "position": {
+    "x": 16,
+    "y": 238,
+    "z": 700,
+    "height": 300,
+    "width": 612,
+    "tabOrder": 700
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Month and date: always the date of PURCHASE, never the delivery date.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Item value: sum of the item prices, without freight, in Brazilian reais. It includes canceled orders and is not accounting revenue.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Average order value: item value per order that has items.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Delivered: status delivered and a delivery date. Late: delivered after the estimated date. The same day is on time.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "On-time %: share of the DELIVERED orders. Orders still under way or canceled do not count.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Customer: one person, also when the shop gave them several customer numbers.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Repeat customer: a person with two or more orders inside the selected dates and filters.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Previous year: the same dates one year earlier. Empty if the data does not cover them completely.",
+                    "textStyle": {
+                      "fontSize": "10pt",
+                      "color": "#5b6472"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "subTitle": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Month and date: always the date of PURCHASE, never the delivery date. Item value: sum of the item prices, without freight, in Brazilian reais. It includes canceled orders and is not accounting revenue. Average order value: item value per order that has items. Delivered: status delivered and a delivery date. Late: delivered after the estimated date. The same day is on time. On-time %: share of the DELIVERED orders. Orders still under way or canceled do not count. Customer: one person, also when the shop gave them several customer numbers. Repeat customer: a person with two or more orders inside the selected dates and filters. Previous year: the same dates one year earlier. Empty if the data does not cover them completely.'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "background": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}
