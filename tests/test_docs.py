@@ -72,8 +72,9 @@ def test_every_document_states_the_right_number_of_checks() -> None:
 
 
 def test_committed_reports_are_labelled_synthetic() -> None:
-    reports = sorted((DOCS / "reports").glob("*_report_*"))
-    assert reports
+    reports = sorted((DOCS / "reports").glob("*.md"))
+    reports = [path for path in reports if path.name != "README.md"]
+    assert len(reports) == 5
     for path in reports:
         assert path.stem.endswith("_synthetic"), path.name
         assert "SYNTHETIC" in path.read_text(encoding="utf-8"), path.name

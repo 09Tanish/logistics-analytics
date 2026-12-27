@@ -171,8 +171,32 @@ def test_kpi_reports_follow_the_same_rule() -> None:
 def test_synthetic_reports_only_in_docs_reports() -> None:
     assert check_file("docs/reports/data_quality_report_synthetic.md", _dq_md(SYN)) == []
     assert "report" in _rules("reports/data_quality_report_synthetic.md", _dq_md(SYN))
-    for file in sorted((PROJECT_ROOT / "docs/reports").iterdir()):
-        assert check_file(f"docs/reports/{file.name}", file.read_bytes()) == [], file.name
+    for file in sorted((PROJECT_ROOT / "docs/reports").glob("**/*_synthetic*/*.png")):
+        name = file.relative_to(PROJECT_ROOT).as_posix()
+        assert check_file(name, file.read_bytes()) == [], name
+    for file in sorted((PROJECT_ROOT / "docs/reports").glob("*.*")):
+        if file.name != "eda_interactive_synthetic.html":  # git-ignored
+            assert check_file(f"docs/reports/{file.name}", file.read_bytes()) == [], file.name
+
+
+@pytest.mark.parametrize("title", ["# EDA report", "# EDA insights"])
+def test_eda_reports_follow_the_same_rule(title: str) -> None:
+    real, synthetic = (f"{title}\n\n**Dataset:** {x}\n".encode() for x in (REAL, SYN))
+    committed = "docs/reports/eda_report_synthetic.md"
+    assert "report" in _rules(committed, real)
+    assert "report" in _rules("notes/summary.md", real)
+    assert check_file(committed, synthetic) == []
+
+
+def test_charts_of_original_data_are_blocked() -> None:
+    real, synthetic = (f"\x89PNG Olist EDA chart. Dataset: {x}".encode() for x in (REAL, SYN))
+    folder = "docs/reports/eda_charts_synthetic"
+    assert check_file(f"{folder}/delay.png", synthetic) == []
+    assert "report" in _rules(f"{folder}/delay.png", real)
+    assert "report" in _rules(f"{folder}/delay.png", b"\x89PNG without a label")
+    assert "report" in _rules("docs/images/renamed.png", real)
+    assert "report" in _rules("eda_interactive_original.html", real)
+    assert check_file("docs/images/logo.png", b"\x89PNG another picture") == []
 
 
 def test_invalid_dataset_reports_are_blocked() -> None:

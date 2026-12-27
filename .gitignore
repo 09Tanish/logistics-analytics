@@ -72,6 +72,7 @@ docs/reports/*
 !docs/reports/README.md
 !docs/reports/*_synthetic.md
 !docs/reports/*_synthetic.json
+!docs/reports/eda_charts_synthetic/
 
 # Dashboard built by olist-dashboard
 /site/
