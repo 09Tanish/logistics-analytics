@@ -248,7 +248,7 @@ function Invoke-Query([string]$Address, $List) {
     try {
         foreach ($query in $List) {
             $answer = [ordered]@{ id = $query.id; rows = [System.Collections.Generic.List[object]]::new(); error = $null }
-            $reader = $null
+            $reader = $null; $one = Get-Date
             try {
                 $command = $connection.CreateCommand()
                 $command.CommandText = $query.dax
@@ -264,6 +264,7 @@ function Invoke-Query([string]$Address, $List) {
                 Write-Host "Query failed: $($query.id): $($answer.error)"
                 $Problems.Add("query $($query.id)")
             } finally { if ($reader) { $reader.Dispose() } }
+            Write-Host ("TIME {0:n0} {1}" -f ((Get-Date) - $one).TotalMilliseconds, $query.id)
             $answer
         }
     } finally { $connection.Close() }

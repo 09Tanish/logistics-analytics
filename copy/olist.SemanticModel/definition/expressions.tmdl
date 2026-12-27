@@ -34,6 +34,16 @@ expression 'Warehouse table' =
 		            & List.Transform(Dates, each {_, type datetime})
 		    )
 		in
-		    if ConnectorTypes = "loose" then Loose else Exact
+		    let
+		        Small = Table.Buffer(if ConnectorTypes = "loose" then Loose else Exact),
+		        Copies = if name = "dim_date" then 1 else if name = "dim_seller" then 120 else 250,
+		        Keys = List.Intersect({{"order_key", "customer_key", "product_key"}, Table.ColumnNames(Small)}),
+		        Ids = List.Intersect({{"order_id", "customer_id", "customer_unique_id", "product_id", "seller_id"}, Table.ColumnNames(Small)}),
+		        Copy = (i) => Table.TransformColumns(Small,
+		            List.Transform(Keys, (k) => {k, (v) => v + i * 1000, Int64.Type})
+		            & List.Transform(Ids, (k) => {k, (v) => v & "-" & Number.ToText(i), type text})
+		            & (if Table.HasColumns(Small, "seller_key") then {{"seller_key", (v) => v + Number.Mod(i, 120) * 1000, Int64.Type}} else {}))
+		    in
+		        if name = "dim_date" then Small else Table.Combine(List.Transform({0 .. Copies - 1}, Copy))
 
 	annotation PBI_ResultType = Function
