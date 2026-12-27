@@ -27,6 +27,7 @@ sys.path.insert(0, str(SCRIPTS))  # the scripts import each other by name
 
 import export_sample  # noqa: E402
 import inline_sample  # noqa: E402
+import interactions  # noqa: E402
 import recalculate as again  # noqa: E402
 import validate  # noqa: E402
 from recalculate import Filter  # noqa: E402
@@ -772,6 +773,40 @@ def test_planted_mistakes_in_the_model_are_found(
     assert any(message in problem for problem in problems), problems
 
 
+# ------------------------------------------------------------------ scripts: clicks
+@pytest.mark.parametrize(
+    ("value", "form", "text"),
+    [
+        (400, "#,0", "400"),
+        (Decimal("354118.22"), "#,0.00", "354,118.22"),
+        (Fraction(241, 349), "0.0%", "69.1%"),
+        (Fraction(1, 8), "0.00", "0.13"),
+    ],
+)
+def test_numbers_are_written_like_power_bi(value: Any, form: str, text: str) -> None:
+    assert interactions.shown(value, form) == text
+
+
+def test_every_click_changes_the_cards_and_uses_names_of_the_report(model: again.Model) -> None:
+    report = interactions.Report(PROJECT)
+    assert set(report.formats) == set(again.MEASURES) - {again.ALWAYS_THERE}
+    steps = interactions.build_steps(report, model)
+    assert [step["kind"] for step in steps] == ["slicer", "page", "slicer", "page", "slicer", "bar"]
+    assert steps[1]["name"] == _json(PAGES / "logistics" / "page.json")["displayName"]
+    assert "Page 2 of 5" in steps[1]["expect"]
+    assert steps[3]["expect"] == steps[0]["expect"]  # the page's own filter stays behind
+    assert "Orders, 400 card" in steps[4]["expect"]
+    for step in steps:
+        assert len(step["expect"]) >= 5
+    known = {
+        interactions.alt_text(visual["visual"])
+        for page in ("executive", "logistics")
+        for visual in _visuals(page).values()
+        if "general" in visual["visual"].get("visualContainerObjects", {})
+    }
+    assert {step["visual"] for step in steps} <= known
+
+
 # ------------------------------------------------------------------ workflow
 def test_the_workflow_is_as_strict_as_ci() -> None:
     folder = ROOT / ".github" / "workflows"
@@ -789,6 +824,7 @@ def test_the_workflow_is_as_strict_as_ci() -> None:
     (image,) = re.findall(r"image: (\S+)", text)
     assert image in main
     assert text.count("timeout-minutes:") == 2
+    assert "-PrintImages" not in text  # the pictures are in the artifact, not in the log
 
 
 def test_the_libraries_for_the_test_are_pinned() -> None:

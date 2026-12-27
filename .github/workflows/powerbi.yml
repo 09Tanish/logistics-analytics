@@ -89,18 +89,20 @@ jobs:
         with:
           name: synthetic-sample
           path: ${{ runner.temp }}/powerbi
-      - name: Put the sample into a copy of the project and write the DAX queries
+      - name: Put the sample into a copy of the project and write the DAX queries and the clicks
         run: |
           python scripts/ci/powerbi/inline_sample.py "$env:RUNNER_TEMP/powerbi/sample.json" "$env:RUNNER_TEMP/powerbi/project"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/ci/powerbi/validate.py queries "$env:RUNNER_TEMP/powerbi/sample.json" "$env:RUNNER_TEMP/powerbi/queries.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/ci/powerbi/interactions.py "$env:RUNNER_TEMP/powerbi/sample.json" "$env:RUNNER_TEMP/powerbi/steps.json"
       # The newest version, as on the owner's computer. winget verifies the hash.
       - name: Install Power BI Desktop
         run: |
           winget install --id Microsoft.PowerBI --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-String -NotMatch "█|▒"
           if (-not (Test-Path "C:\Program Files\Microsoft Power BI Desktop\bin\PBIDesktop.exe")) { throw "Power BI Desktop is not installed" }
-      - name: Open, refresh, query and photograph the report
-        run: ./scripts/ci/powerbi/desktop.ps1 -Project "$env:RUNNER_TEMP/powerbi/project/olist.pbip" -Queries "$env:RUNNER_TEMP/powerbi/queries.json" -Output "$env:RUNNER_TEMP/powerbi/results" -PrintImages
+      - name: Open, refresh, query, photograph and click the report
+        run: ./scripts/ci/powerbi/desktop.ps1 -Project "$env:RUNNER_TEMP/powerbi/project/olist.pbip" -Queries "$env:RUNNER_TEMP/powerbi/queries.json" -Steps "$env:RUNNER_TEMP/powerbi/steps.json" -Output "$env:RUNNER_TEMP/powerbi/results"
       - name: Verify every KPI, every filter and the model
         if: ${{ !cancelled() }} # also if a page has a problem
         run: |
@@ -108,11 +110,11 @@ jobs:
           $exact = $LASTEXITCODE
           python scripts/ci/powerbi/validate.py compare "$env:RUNNER_TEMP/powerbi/sample.json" "$env:RUNNER_TEMP/powerbi/results/results-loose.json" --label "Power BI Desktop, other column types"
           exit [Math]::Max($exact, $LASTEXITCODE)
-      - name: Keep the pictures of the pages (synthetic data)
+      - name: Keep the pictures and the answers (synthetic data)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: powerbi-pages-synthetic
+          name: powerbi-results-synthetic
           path: ${{ runner.temp }}/powerbi/results
           if-no-files-found: error
           retention-days: 30
